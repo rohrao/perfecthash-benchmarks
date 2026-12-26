@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import build_pages_site as pages  # noqa: E402
 import rebuild_leaderboard as lb  # noqa: E402
 import validate_submission as validator  # noqa: E402
-from neon_dispatch import observed_dispatch, winning_dispatch  # noqa: E402
+from neon_dispatch import DISPATCH_PROTOCOL, can_report_dispatch, observed_dispatch, winning_dispatch  # noqa: E402
 from run_benchmark import RESULT_COLS, assemble_results  # noqa: E402
 
 ARCHIVE = Path("data/apple-m1/tpn/20261225-macos-arm64-4b9f128a")
@@ -54,8 +54,21 @@ class NeonDispatchTests(unittest.TestCase):
             self.assertEqual(winning_dispatch(winners, dict(sub, **change), tc), unknown)
         self.assertEqual(winning_dispatch(winners, sub, dict(tc, perfecthash_source={})), unknown)
         tied = [dict(cases["c24"], neon_dispatch="static"), dict(cases["c00"], neon_dispatch="rawdog")]
-        instrumented = {"benchmarks_repo_commit": "a" * 40}
+        instrumented = dict(benchmarks_repo_commit="a" * 40, neon_dispatch_protocol=DISPATCH_PROTOCOL)
         self.assertEqual(winning_dispatch(tied, instrumented, instrumented), unknown)
+
+    def test_capture_protocol(self):
+        marker = dict(neon_dispatch_protocol=DISPATCH_PROTOCOL)
+        self.assertFalse(can_report_dispatch(marker, marker))
+        for revision in ("a4c9005d6aefc20d8de48851fb70b368d9694e6f",
+                         "10D35C5895F6584ECDBC0F8E09AD5230EF8BBB35", "invalid", []):
+            record = dict(marker, benchmarks_repo_commit=revision)
+            self.assertFalse(can_report_dispatch(record, record))
+        for revision in ("a" * 40, None):
+            record = dict(marker, benchmarks_repo_commit=revision)
+            self.assertTrue(can_report_dispatch(record, record))
+            self.assertFalse(can_report_dispatch(record, dict(benchmarks_repo_commit=revision)))
+            self.assertFalse(can_report_dispatch(record, dict(record, benchmarks_repo_commit="b" * 40)))
 
     def test_capture_to_leaderboard(self):
         # Replay a complete public capture in a scratch directory with synthetic counts.
@@ -85,13 +98,16 @@ class NeonDispatchTests(unittest.TestCase):
                     writer.writerows(rows)
                 return validator.validate_run_dir(run, digest, data_root=lb.ROOT / "data")
 
-            self.assertIn("inconsistent with recorded benchmark runner", " ".join(validate()))
+            self.assertIn("NEON dispatch evidence", " ".join(validate()))
             self.assertEqual(lb.summarize_run(run)["hk_best_dispatch"], "unknown")
             for name in ("submission.json", "toolchain.json"):
                 path = run / name
                 record = json.loads(path.read_bytes())
                 record["benchmarks_repo_commit"] = "a" * 40
+                record["neon_dispatch_protocol"] = DISPATCH_PROTOCOL
                 path.write_text(json.dumps(record))
+                if name == "submission.json":
+                    self.assertIn("inconsistent with recorded benchmark runner", " ".join(validate()))
             self.assertEqual(validate(), [])
             summary = lb.summarize_run(run)
             self.assertEqual(summary["hk_best_dispatch"], "rawdog")

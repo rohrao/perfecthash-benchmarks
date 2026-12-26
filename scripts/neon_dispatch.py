@@ -1,6 +1,9 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 """Distinguish measured NEON HashKeys dispatch from source-proven history."""
+import re
+
+DISPATCH_PROTOCOL = "rawdog-calls-v1"
 
 
 def observed_dispatch(row: dict) -> str:
@@ -42,11 +45,21 @@ ARCHIVED = {
 }
 
 
+# Archived captures and the last runner before counters were introduced.
+PRE_COUNTER_RUNNERS = {*ARCHIVED, "a4c9005d6aefc20d8de48851fb70b368d9694e6f"}
+
+
 def can_report_dispatch(sub: dict, tc: dict) -> bool:
-    """The audited historical runners never emitted dispatch counters."""
-    runner = sub.get("benchmarks_repo_commit")
-    return (runner == tc.get("benchmarks_repo_commit")
-            and (runner is None or isinstance(runner, str) and runner not in ARCHIVED))
+    """Require an explicit protocol in both records, even for non-Git runs."""
+    if any(record.get("neon_dispatch_protocol") != DISPATCH_PROTOCOL
+           or "benchmarks_repo_commit" not in record for record in (sub, tc)):
+        return False
+    runner = sub["benchmarks_repo_commit"]
+    if runner != tc["benchmarks_repo_commit"]:
+        return False
+    # The runner writes an explicit null outside a Git checkout.
+    return runner is None or (isinstance(runner, str) and re.fullmatch("[0-9a-f]{40}", runner) is not None
+                              and runner not in PRE_COUNTER_RUNNERS)
 
 
 def static_proven(row: dict, sub: dict, tc: dict) -> bool:
@@ -80,6 +93,7 @@ def winning_dispatch(winners: list[dict], sub: dict, tc: dict) -> tuple[str, str
         labels = {row["neon_dispatch"] for row in winners}
         if can_report_dispatch(sub, tc) and len(labels) == 1 and labels <= {"static", "rawdog", "mixed"}:
             return labels.pop(), "observed"
-    elif all(static_proven(row, sub, tc) for row in winners):
+    elif ("neon_dispatch_protocol" not in sub and "neon_dispatch_protocol" not in tc
+          and all(static_proven(row, sub, tc) for row in winners)):
         return "static", "inferred"
     return "unknown", None

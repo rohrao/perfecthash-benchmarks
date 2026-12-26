@@ -315,13 +315,17 @@ def validate_cpu_results(raw_dir: Path, sub: dict, hw: dict, toolchain: dict, ro
     # An ID is meaningful only within its manifest. This also checks old
     # results that predate raw timing telemetry.
     by_id = {case["id"]: case for case in manifest}
+    recorded = "neon_dispatch_protocol" in sub or "neon_dispatch_protocol" in toolchain
+    if recorded and (not current or args.lookup_only or sub.get("arch") not in ("arm64", "aarch64")
+                     or not can_report_dispatch(sub, toolchain)):
+        raise ValueError("NEON dispatch inconsistent with recorded benchmark runner")
     for row in rows:
-        if "neon_dispatch" in row:
-            neon = current and row["tier"] == "HashKeys" and row["isa"] == "NEON"
-            if neon and not can_report_dispatch(sub, toolchain):
-                raise ValueError("NEON dispatch inconsistent with recorded benchmark runner")
-            if row["neon_dispatch"] not in (("static", "rawdog", "mixed") if neon else ("",)):
-                raise ValueError("invalid or missing NEON dispatch in results.csv")
+        neon = row["tier"] == "HashKeys" and row["isa"] == "NEON"
+        if neon and (recorded or "neon_dispatch" in row):
+            if not recorded or row.get("neon_dispatch") not in ("static", "rawdog", "mixed"):
+                raise ValueError("invalid or missing NEON dispatch evidence")
+        elif row.get("neon_dispatch", "") != "":
+            raise ValueError("unexpected NEON dispatch in results.csv")
         if row["graph"] == "CompactPilot":
             continue
         case = by_id.get(row["id"])

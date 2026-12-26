@@ -253,7 +253,9 @@ stayed in C. Older captures can supply a sampled compiler command or an
 explicit compiler selection. The Windows captures with matching `cl.exe`
 commands also record the MSVC version.
 
-For NEON HashKeys, `raw/extra.jsonl` records `neon_rawdog_calls`, one count
+For NEON HashKeys, new captures declare `neon_dispatch_protocol` as
+`rawdog-calls-v1` in both `submission.json` and `toolchain.json`.
+The file `raw/extra.jsonl` records `neon_rawdog_calls`, one count
 per sample. The harness checks the NEON flag and counts
 `UsedNeonRawDogKernel` after each timed call, excluding warmup. The
 `neon_dispatch` column in new `results.csv` files is `static` for zero
