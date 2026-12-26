@@ -65,6 +65,9 @@ typedef struct _RESULT {
     uint64_t Warm;
     uint64_t Times[SAMPLES];
     unsigned Repetitions;
+#ifdef PH_HAS_ARM64_NEON
+    unsigned NeonRawDogCalls[SAMPLES];
+#endif
 #if defined(_WIN32) || defined(__linux__)
     CPU_SAMPLE CpuSamples[SAMPLES];
 #endif
@@ -137,6 +140,15 @@ Print(
     if (!strcmp(R->Tier, "HashKeys")) {
         printf(",\"vertex_bits\":%u", VertexBits(F));
     }
+#ifdef PH_HAS_ARM64_NEON
+    if (!Problem && !strcmp(R->Tier, "HashKeys") && !strcmp(R->Isa, "NEON")) {
+        printf(",\"neon_rawdog_calls\":[");
+        for (Pass = 0; Pass < SAMPLES; Pass++) {
+            printf("%s%u", Pass ? "," : "", R->NeonRawDogCalls[Pass]);
+        }
+        printf("]");
+    }
+#endif
     if (Problem) {
         printf(",\"reason\":\"%s\"", Problem);
     } else {
@@ -335,6 +347,9 @@ RunHash(
     unsigned Repetition;
     uint64_t Start;
     BOOLEAN Fast;
+#ifdef PH_HAS_ARM64_NEON
+    unsigned RawDogCalls;
+#endif
 
     fprintf(stderr, "HashKeys %s %s %s\n", F->Id, F->Hash, F->Layout);
     Graph.Context = &Context;
@@ -397,14 +412,30 @@ RunHash(
 #if defined(_WIN32) || defined(__linux__)
             ReadBenchCpu(&Rows[Row].CpuSamples[Pass].Before, TRUE);
 #endif
+#ifdef PH_HAS_ARM64_NEON
+            RawDogCalls = 0;
+#endif
             Start = Now();
             for (Repetition = 0; Repetition < Rows[Row].Repetitions;
                  Repetition++) {
                 CHECK(Functions[Row](&Graph, F->Count, Keys) == S_OK);
+#ifdef PH_HAS_ARM64_NEON
+                //
+                // Both flags describe only the most recent call. Count
+                // timed dispatches, excluding the verification pass.
+                //
+                if (Rows[Row].Vector) {
+                    CHECK(Graph.Flags.UsedNeonHashFunction);
+                    RawDogCalls += Graph.Flags.UsedNeonRawDogKernel;
+                }
+#endif
             }
             Rows[Row].Times[Pass] = Now() - Start;
 #if defined(_WIN32) || defined(__linux__)
             ReadBenchCpu(&Rows[Row].CpuSamples[Pass].After, FALSE);
+#endif
+#ifdef PH_HAS_ARM64_NEON
+            Rows[Row].NeonRawDogCalls[Pass] = RawDogCalls;
 #endif
             CHECK(!memcmp(Reference, Output, Size));
         }

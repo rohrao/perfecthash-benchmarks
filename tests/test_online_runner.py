@@ -31,7 +31,7 @@ class OnlineRunnerTests(unittest.TestCase):
                              "Example compiler 1.2\n<redacted-local-path>\nTarget: arm64")
 
     def run_online(self, *, build_status=0, parity_failure=False, release=False, lookup_only=False,
-                   extra_args=(), native="ON", compilers="MSVC 19.44\nClang 18.1\n"):
+                   extra_args=(), native="ON", arch="x86_64", compilers="MSVC 19.44\nClang 18.1\n"):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -56,7 +56,7 @@ class OnlineRunnerTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
         (root / "harness/extra").mkdir()
-        hw = dict(cpu_model="sample", platform_slug="sample", os="Linux", arch="x86_64")
+        hw = dict(cpu_model="sample", platform_slug="sample", os="Linux", arch=arch)
         meta = dict(git_commit="a" * 40, git_short_commit="a" * 8)
         argv = ["run.py", "--github-user", "tester", "--run-id", "demo", "--overwrite-run"]
 
@@ -116,6 +116,10 @@ class OnlineRunnerTests(unittest.TestCase):
             self.assertEqual(extra_calls, [(str(paths[1]), "lookup" if lookup_only else "bench")])
             toolchain, = (root / "data/.cache").rglob("toolchain.json")
             tc = json.loads(toolchain.read_text())
+            if arch in ("aarch64", "arm64") and not lookup_only:
+                self.assertEqual(tc["neon_dispatch_protocol"], "rawdog-calls-v1")
+            else:
+                self.assertNotIn("neon_dispatch_protocol", tc)
             cmake = tc["cmake_configuration"]
             expected = ("MSVC 19.44", "Clang 18.1") if compilers and len(compilers.splitlines()) == 2 else (None, None)
             self.assertEqual((cmake["c_compiler"], cmake["cxx_compiler"]), expected)
@@ -182,6 +186,10 @@ class OnlineRunnerTests(unittest.TestCase):
         for name in ("GraphImpl3.c", "GraphImpl3.cpp", "PilotMphf.c", "PilotMphf.cpp"):
             self.assertIn(f"{core}.dir/", samples[name])
         self.assertIn(f"{online}.dir/", samples["PerfectHashOnlineJit.c"])
+
+    def test_neon_capture_protocol(self):
+        self.run_online(arch="aarch64", native="OFF")
+        self.run_online(arch="arm64", native="OFF", lookup_only=True)
 
     def test_release_layout_and_lookup_only(self):
         self.assertEqual(self.run_online(release=True), RAW + UNSUPPORTED)

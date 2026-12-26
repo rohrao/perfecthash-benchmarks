@@ -20,6 +20,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from benchmark_paths import sanitize_path_str  # noqa: E402
+from neon_dispatch import DISPATCH_PROTOCOL, observed_dispatch  # noqa: E402
 from normalize_slug import detect_hardware  # noqa: E402
 from linux_cpu import linux_summary  # noqa: E402
 from windows_cpu import windows_affinity, windows_summary  # noqa: E402
@@ -33,7 +34,7 @@ RESULT_COLS = [
     "contract", "tier", "width", "isa", "lanes", "vertex_bits", "is_vector",
     "samples", "passes_per_sample", "queries",
     "ns_per_key", "q1_ns_per_key", "q3_ns_per_key", "min_ns_per_key", "gkeys_per_s",
-    "compile_cold_us", "compile_warm_us", "compile_unit_us", "is_winner",
+    "compile_cold_us", "compile_warm_us", "compile_unit_us", "is_winner", "neon_dispatch",
 ]
 
 
@@ -311,6 +312,7 @@ def assemble_results(
                 "compile_cold_us": row.get("compile_cold_us", ""),
                 "compile_warm_us": row.get("compile_warm_us", ""),
                 "compile_unit_us": row.get("compile_unit_us", ""),
+                "neon_dispatch": observed_dispatch(row),
                 "_ns_float": med,
             })
 
@@ -663,6 +665,8 @@ def main() -> None:
         "aot_compilations": aot_meta.get("units", {}),
         "benchmark_invocations": invocations,
     }
+    if arch_slug in ("arm64", "aarch64") and not args.lookup_only:
+        toolchain["neon_dispatch_protocol"] = DISPATCH_PROTOCOL
     (run_dir / "toolchain.json").write_text(json.dumps(toolchain, indent=2) + "\n")
 
     rows = assemble_results(raw_dir, manifest, hw["cpu_model"], hw["os"], affinity_label)
@@ -691,6 +695,8 @@ def main() -> None:
         "llvm_mcjit_enabled": bool(has_llvm_lib),
         "measured_rows": len(rows),
     }
+    if "neon_dispatch_protocol" in toolchain:
+        submission["neon_dispatch_protocol"] = toolchain["neon_dispatch_protocol"]
     (run_dir / "submission.json").write_text(json.dumps(submission, indent=2) + "\n")
 
     publish_run(run_dir, destination, manifest_sha, replace=args.overwrite_run)

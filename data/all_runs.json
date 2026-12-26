@@ -25,6 +25,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.417159692,
       "MultiplyShiftR": 0.418650858,
@@ -73,6 +75,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.418606526,
       "MultiplyShiftR": 0.433236072,
@@ -121,6 +125,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.094910691,
       "MultiplyShiftR": 1.09759479,
@@ -169,6 +175,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.082989425,
       "MultiplyShiftR": 1.087938483,
@@ -217,6 +225,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.772242552,
       "MultiplyShiftR": 0.787734556,
@@ -265,6 +275,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.746082667,
       "MultiplyShiftR": 0.753357138,
@@ -313,6 +325,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.746457474,
       "MultiplyShiftR": 0.752345564,
@@ -361,6 +375,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C",
     "hk_best_compiler": "MSVC",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.720192804,
       "MultiplyShiftR": 0.714550555,
@@ -409,6 +425,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C",
     "hk_best_compiler": "MSVC",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.686339309,
       "MultiplyShiftR": 0.702863038,
@@ -457,6 +475,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C++",
     "hk_best_compiler": "MSVC 19.52.37029",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.678278953,
       "MultiplyShiftR": 0.63676812,
@@ -505,6 +525,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.534333086,
       "MultiplyShiftR": 0.534506384,
@@ -553,6 +575,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.47170009,
       "MultiplyShiftR": 0.493862039,
@@ -601,6 +625,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C++",
     "hk_best_compiler": "clang++",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.47169606,
       "MultiplyShiftR": 0.495204088,
@@ -649,6 +675,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.244905855,
       "MultiplyShiftR": 1.255227141,
@@ -697,6 +725,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.24116988,
       "MultiplyShiftR": 1.239041946,
@@ -745,6 +775,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.245937581,
       "MultiplyShiftR": 1.251289657,
@@ -793,6 +825,8 @@
     "hk_best_isa": null,
     "hk_best_language": null,
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 2.300711729,
       "MultiplyShiftR": 2.301384769,
@@ -841,6 +875,8 @@
     "hk_best_isa": null,
     "hk_best_language": null,
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 2.153166914,
       "MultiplyShiftR": 2.16733702,
@@ -889,6 +925,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.898068739,
       "MultiplyShiftR": 1.922918816,
@@ -937,6 +975,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 2.79890218,
       "MultiplyShiftR": 2.806898053,
@@ -985,6 +1025,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 2.804189773,
       "MultiplyShiftR": 2.801094596,
@@ -1033,6 +1075,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.563128708,
       "MultiplyShiftR": 0.580281145,
@@ -1081,6 +1125,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.514379675,
       "MultiplyShiftR": 0.515217952,
@@ -1129,6 +1175,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.503997937,
       "MultiplyShiftR": 0.50702863,
@@ -1177,6 +1225,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.46194706,
       "MultiplyShiftR": 1.579003579,
@@ -1225,6 +1275,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C",
     "hk_best_compiler": "MSVC",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.546089115,
       "MultiplyShiftR": 0.459037271,
@@ -1273,6 +1325,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C",
     "hk_best_compiler": "MSVC",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.668606526,
       "MultiplyShiftR": 0.853591695,
@@ -1321,6 +1375,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C++",
     "hk_best_compiler": "MSVC 19.52.37032",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.438886381,
       "MultiplyShiftR": 0.446543719,
@@ -1369,6 +1425,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.64039125,
       "MultiplyShiftR": 0.678915721,
@@ -1417,6 +1475,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.66779646,
       "MultiplyShiftR": 0.705208602,
@@ -1465,6 +1525,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.591855816,
       "MultiplyShiftR": 1.598449188,
@@ -1513,6 +1575,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.661287722,
       "MultiplyShiftR": 1.661952702,
@@ -1561,6 +1625,8 @@
     "hk_best_isa": "AVX2",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 1.634035659,
       "MultiplyShiftR": 1.651159885,
@@ -1609,6 +1675,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.62046202,
       "MultiplyShiftR": 0.657894313,
@@ -1657,6 +1725,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.623972305,
       "MultiplyShiftR": 0.631645763,
@@ -1705,6 +1775,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.642478882,
       "MultiplyShiftR": 0.633543977,
@@ -1753,6 +1825,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.831478108,
       "MultiplyShiftR": 0.832135027,
@@ -1801,6 +1875,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.833420654,
       "MultiplyShiftR": 0.852854172,
@@ -1849,6 +1925,8 @@
     "hk_best_isa": "AVX-512",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": null,
+    "hk_best_dispatch_source": null,
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.864102399,
       "MultiplyShiftR": 0.888037626,
@@ -1897,6 +1975,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.685968532,
       "MultiplyShiftR": 0.681970596,
@@ -1945,6 +2025,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.663782403,
       "MultiplyShiftR": 0.667264476,
@@ -1993,6 +2075,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C++",
     "hk_best_compiler": "c++",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.687782112,
       "MultiplyShiftR": 0.69294074,
@@ -2041,6 +2125,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.709319384,
       "MultiplyShiftR": 0.712140508,
@@ -2089,6 +2175,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": null,
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.675921299,
       "MultiplyShiftR": 0.683981655,
@@ -2137,6 +2225,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": "MSVC",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.705281145,
       "MultiplyShiftR": 0.707296234,
@@ -2185,6 +2275,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C",
     "hk_best_compiler": "MSVC",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.676263864,
       "MultiplyShiftR": 0.68069706,
@@ -2233,6 +2325,8 @@
     "hk_best_isa": "NEON",
     "hk_best_language": "C++",
     "hk_best_compiler": "MSVC 19.52.37029",
+    "hk_best_dispatch": "static",
+    "hk_best_dispatch_source": "inferred",
     "hashes_best_ns": {
       "MultiplyShiftRX": 0.685130255,
       "MultiplyShiftR": 0.688354398,

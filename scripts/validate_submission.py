@@ -16,6 +16,7 @@ from benchmark_paths import MOUNT_ROOT, PROFILE_ROOT, REDACTED
 from cache_topology import LINUX_CACHE_SCOPE, WINDOWS_CACHE_SCOPE
 from linux_cpu import linux_summary
 from memory_info import MAX_MEMORY_BYTES, MAX_MODULES, MEMORY_TYPES, SPEED_RANGE
+from neon_dispatch import can_report_dispatch
 from raw_measurements import raw_measurements
 from windows_cpu import windows_affinity, windows_summary
 
@@ -142,6 +143,8 @@ def validate_raw_measurements(raw_dir: Path, manifest: list[dict], current: bool
     emitted = set()
     scalar_builds = {}
     for name, where, row in raw_measurements(raw_dir):
+        if "neon_rawdog_calls" in row and (not current or name != "extra.jsonl" or row.get("status") != "ok"):
+            raise ValueError(f"{where} unexpected neon_rawdog_calls")
         if "windows_samples" in row or "windows_qos" in row:
             protocols.add("windows_cpu")
         if "linux_samples" in row:
@@ -312,7 +315,17 @@ def validate_cpu_results(raw_dir: Path, sub: dict, hw: dict, toolchain: dict, ro
     # An ID is meaningful only within its manifest. This also checks old
     # results that predate raw timing telemetry.
     by_id = {case["id"]: case for case in manifest}
+    recorded = "neon_dispatch_protocol" in sub or "neon_dispatch_protocol" in toolchain
+    if recorded and (not current or args.lookup_only or sub.get("arch") not in ("arm64", "aarch64")
+                     or not can_report_dispatch(sub, toolchain)):
+        raise ValueError("NEON dispatch inconsistent with recorded benchmark runner")
     for row in rows:
+        neon = row["tier"] == "HashKeys" and row["isa"] == "NEON"
+        if neon and (recorded or "neon_dispatch" in row):
+            if not recorded or row.get("neon_dispatch") not in ("static", "rawdog", "mixed"):
+                raise ValueError("invalid or missing NEON dispatch evidence")
+        elif row.get("neon_dispatch", "") != "":
+            raise ValueError("unexpected NEON dispatch in results.csv")
         if row["graph"] == "CompactPilot":
             continue
         case = by_id.get(row["id"])
@@ -434,7 +447,9 @@ def validate_cpu_results(raw_dir: Path, sub: dict, hw: dict, toolchain: dict, ro
     from run_benchmark import RESULT_COLS, assemble_results
 
     normalized = assemble_results(raw_dir, manifest, sub["cpu_display"], os_name, affinity)
-    observed = Counter(tuple(row[key] for key in RESULT_COLS) for row in rows)
+    # Archived CSVs predate neon_dispatch. New counts still require a matching label.
+    observed = Counter(tuple(row.get(key, "") if key == "neon_dispatch" else row[key] for key in RESULT_COLS)
+                       for row in rows)
     derived = Counter(tuple("" if row[key] is None else str(row[key]) for key in RESULT_COLS)
                       for row in normalized)
     if observed != derived:
