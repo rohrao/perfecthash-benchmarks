@@ -16,6 +16,7 @@ from benchmark_paths import MOUNT_ROOT, PROFILE_ROOT, REDACTED
 from cache_topology import LINUX_CACHE_SCOPE, WINDOWS_CACHE_SCOPE
 from linux_cpu import linux_summary
 from memory_info import MAX_MEMORY_BYTES, MAX_MODULES, MEMORY_TYPES, SPEED_RANGE
+from neon_dispatch import can_report_dispatch
 from raw_measurements import raw_measurements
 from windows_cpu import windows_affinity, windows_summary
 
@@ -317,6 +318,8 @@ def validate_cpu_results(raw_dir: Path, sub: dict, hw: dict, toolchain: dict, ro
     for row in rows:
         if "neon_dispatch" in row:
             neon = current and row["tier"] == "HashKeys" and row["isa"] == "NEON"
+            if neon and not can_report_dispatch(sub, toolchain):
+                raise ValueError("NEON dispatch inconsistent with recorded benchmark runner")
             if row["neon_dispatch"] not in (("static", "rawdog", "mixed") if neon else ("",)):
                 raise ValueError("invalid or missing NEON dispatch in results.csv")
         if row["graph"] == "CompactPilot":

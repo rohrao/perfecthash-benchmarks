@@ -46,12 +46,16 @@ class NeonDispatchTests(unittest.TestCase):
         self.assertEqual(winning_dispatch(winners, sub, tc), ("static", "inferred"))
         unknown = ("unknown", None)
         self.assertEqual(winning_dispatch(winners + [cases["c00"]], sub, tc), unknown)
-        for change in (dict(perfecthash_commit="a" * 40), dict(benchmarks_repo_commit="b" * 40),
+        incomplete = cases["c24"].copy()
+        del incomplete["vertex_bits"]
+        self.assertEqual(winning_dispatch([incomplete], sub, tc), unknown)
+        for change in (dict(benchmarks_repo_commit=[]), dict(perfecthash_commit="a" * 40), dict(benchmarks_repo_commit="b" * 40),
                        dict(manifest_sha256="c" * 64), dict(perfecthash_applied_patches=[{}])):
             self.assertEqual(winning_dispatch(winners, dict(sub, **change), tc), unknown)
         self.assertEqual(winning_dispatch(winners, sub, dict(tc, perfecthash_source={})), unknown)
         tied = [dict(cases["c24"], neon_dispatch="static"), dict(cases["c00"], neon_dispatch="rawdog")]
-        self.assertEqual(winning_dispatch(tied, sub, tc), unknown)
+        instrumented = {"benchmarks_repo_commit": "a" * 40}
+        self.assertEqual(winning_dispatch(tied, instrumented, instrumented), unknown)
 
     def test_capture_to_leaderboard(self):
         # Replay a complete public capture in a scratch directory with synthetic counts.
@@ -66,7 +70,11 @@ class NeonDispatchTests(unittest.TestCase):
             raw = [json.loads(line) for line in extra.read_text().splitlines()]
             neon = [r for r in raw if r["tier"] == "HashKeys" and r["isa"] == "NEON"]
             for row in neon:
-                row["neon_rawdog_calls"] = [row["queries"] // row["n"]] * 9
+                row["neon_rawdog_calls"] = [0] * 9
+            # Make c00, a JIT-eligible case, the unique winner.
+            winner = neon[0]
+            winner["samples_ns"] = [1000] * 9
+            winner["neon_rawdog_calls"] = [winner["queries"] // winner["n"]] * 9
             extra.write_text("\n".join(map(json.dumps, raw)))
             rows = assemble_results(run / "raw", json.loads(manifest), sub["cpu_display"], sub["os"], sub["affinity"])
 
@@ -77,6 +85,13 @@ class NeonDispatchTests(unittest.TestCase):
                     writer.writerows(rows)
                 return validator.validate_run_dir(run, digest, data_root=lb.ROOT / "data")
 
+            self.assertIn("inconsistent with recorded benchmark runner", " ".join(validate()))
+            self.assertEqual(lb.summarize_run(run)["hk_best_dispatch"], "unknown")
+            for name in ("submission.json", "toolchain.json"):
+                path = run / name
+                record = json.loads(path.read_bytes())
+                record["benchmarks_repo_commit"] = "a" * 40
+                path.write_text(json.dumps(record))
             self.assertEqual(validate(), [])
             summary = lb.summarize_run(run)
             self.assertEqual(summary["hk_best_dispatch"], "rawdog")

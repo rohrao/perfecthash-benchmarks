@@ -42,12 +42,19 @@ ARCHIVED = {
 }
 
 
+def can_report_dispatch(sub: dict, tc: dict) -> bool:
+    """The audited historical runners never emitted dispatch counters."""
+    runner = sub.get("benchmarks_repo_commit")
+    return (runner == tc.get("benchmarks_repo_commit")
+            and (runner is None or isinstance(runner, str) and runner not in ARCHIVED))
+
+
 def static_proven(row: dict, sub: dict, tc: dict) -> bool:
     runner = sub.get("benchmarks_repo_commit")
     revision = sub["perfecthash_commit"]
     source = tc.get("perfecthash_source", {})
     patches = [ONLINE_PATCH] if revision == STATIC_ONLY else []
-    if (ARCHIVED.get(runner) != (revision, sub.get("manifest_sha256"))
+    if (not isinstance(runner, str) or ARCHIVED.get(runner) != (revision, sub.get("manifest_sha256"))
             or tc.get("benchmarks_repo_commit") != runner or source.get("git_commit") != revision
             or sub.get("perfecthash_applied_patches") != patches or source.get("applied_patches") != patches):
         return False
@@ -58,7 +65,7 @@ def static_proven(row: dict, sub: dict, tc: dict) -> bool:
     # and the c24 MultiplyShiftR TRN2 case (mask 65535, shifts 16/16)
     # take the static branch before the emitter. c00 uses different seeds.
     return (row["n"] == "31016" and row["graph"] == "ClassicPow2" and row["elements"] == "65536"
-            and row["bits"] == row["vertex_bits"] == "16"
+            and row["bits"] == row.get("vertex_bits") == "16"
             and (row["id"], row["fixture"], row["hash"]) in {
                 ("c01", "HologramWorld-31016", "MultiplyShiftRX"),
                 ("c24", "Uniform32_31016", "MultiplyShiftR"),
@@ -71,7 +78,7 @@ def winning_dispatch(winners: list[dict], sub: dict, tc: dict) -> tuple[str, str
     if "neon_dispatch" in winners[0]:
         # Submission validation recomputes each CSV value from raw/extra.jsonl.
         labels = {row["neon_dispatch"] for row in winners}
-        if len(labels) == 1 and labels <= {"static", "rawdog", "mixed"}:
+        if can_report_dispatch(sub, tc) and len(labels) == 1 and labels <= {"static", "rawdog", "mixed"}:
             return labels.pop(), "observed"
     elif all(static_proven(row, sub, tc) for row in winners):
         return "static", "inferred"
