@@ -20,6 +20,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from benchmark_paths import sanitize_path_str  # noqa: E402
+from neon_dispatch import observed_dispatch  # noqa: E402
 from normalize_slug import detect_hardware  # noqa: E402
 from linux_cpu import linux_summary  # noqa: E402
 from windows_cpu import windows_affinity, windows_summary  # noqa: E402
@@ -33,7 +34,7 @@ RESULT_COLS = [
     "contract", "tier", "width", "isa", "lanes", "vertex_bits", "is_vector",
     "samples", "passes_per_sample", "queries",
     "ns_per_key", "q1_ns_per_key", "q3_ns_per_key", "min_ns_per_key", "gkeys_per_s",
-    "compile_cold_us", "compile_warm_us", "compile_unit_us", "is_winner",
+    "compile_cold_us", "compile_warm_us", "compile_unit_us", "is_winner", "neon_dispatch",
 ]
 
 
@@ -311,6 +312,7 @@ def assemble_results(
                 "compile_cold_us": row.get("compile_cold_us", ""),
                 "compile_warm_us": row.get("compile_warm_us", ""),
                 "compile_unit_us": row.get("compile_unit_us", ""),
+                "neon_dispatch": observed_dispatch(row),
                 "_ns_float": med,
             })
 

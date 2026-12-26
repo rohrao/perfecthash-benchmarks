@@ -11,6 +11,7 @@ import re
 import sys
 
 from memory_info import MEMORY_TYPES
+from neon_dispatch import winning_dispatch
 
 ROOT = Path(__file__).resolve().parent.parent
 MAIN_HASHES = [
@@ -207,6 +208,11 @@ def summarize_run(run_dir: Path) -> dict:
 
     ph_commit = sub["perfecthash_commit"]
     hk_isa = hk_best[1][1].get("isa") if hk_best else None
+    hk_dispatch = hk_dispatch_source = None
+    if hk_isa == "NEON":
+        winners = [r for r in rows if r["tier"] == "HashKeys" and r["isa"] == "NEON"
+                   and "31016" in r["fixture"] and float(r["ns_per_key"]) == hk_best[1][0]]
+        hk_dispatch, hk_dispatch_source = winning_dispatch(winners, sub, tc)
     hk_language = hk_compiler = None
     if hk_best:
         source = {"AVX2": "GraphAvx", "AVX-512": "GraphAvx", "NEON": "GraphNeon",
@@ -246,6 +252,8 @@ def summarize_run(run_dir: Path) -> dict:
         "hk_best_isa": hk_isa,
         "hk_best_language": hk_language,
         "hk_best_compiler": hk_compiler,
+        "hk_best_dispatch": hk_dispatch,
+        "hk_best_dispatch_source": hk_dispatch_source,
         "hashes_best_ns": {h: (best_31k[h][0] if h in best_31k else None) for h, _ in MAIN_HASHES},
         "hashes_jit_ns": {h: (jit_31k[h][0] if h in jit_31k else None) for h, _ in MAIN_HASHES},
         "pilot_31k_ns": pilot_31k[0] if pilot_31k else None,
@@ -270,7 +278,11 @@ def kernel_label(run: dict, metric: str) -> str:
         # GraphHashKeys_NEON may dispatch a generated inner loop. The
         # captured command establishes the build of the entry point only.
         if isa == "NEON":
-            return f"NEON · {compiler} build" if run["hk_best_compiler"] else "NEON · unknown build"
+            label = {"rawdog": "RawDog JIT", "static": "static", "mixed": "mixed"}.get(
+                run["hk_best_dispatch"], "unknown dispatch")
+            if run["hk_best_dispatch_source"]:
+                label += f" ({run['hk_best_dispatch_source']})"
+            return f"NEON · {label} · {compiler} build"
         return f"{isa} · {compiler}"
     if run["pilot_31k_tier"] == "CompactPilot_RawDog":
         return f"{compiler} · {isa}"
@@ -319,7 +331,7 @@ def render_markdown(leaders: list[dict], all_runs: list[dict]) -> str:
     lines = [BEGIN_MARKER, ""]
     lines.append("### 1. Fastest 31K Lookup Leaderboard (`128 KiB` Table — Best Validated Run per Platform/OS)")
     lines.append("")
-    lines.append("| Rank | CPU / Platform | OS (`Arch`) | Best (`ns/key`) | `Gkeys/s` | Winning Hash · Tier (Lookup Compiler) | Online JIT (`ns/key`) | `HashKeys` (`ns` · `Gk/s`)<br>ISA · Build Compiler | `PerfectHash` SHA | By |")
+    lines.append("| Rank | CPU / Platform | OS (`Arch`) | Best (`ns/key`) | `Gkeys/s` | Winning Hash · Tier (Lookup Compiler) | Online JIT (`ns/key`) | `HashKeys` (`ns` · `Gk/s`)<br>ISA · NEON Dispatch · Build Compiler | `PerfectHash` SHA | By |")
     lines.append("| :---: | :--- | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: |")
 
     for idx, e in enumerate(leaders, 1):
@@ -374,7 +386,7 @@ def render_markdown(leaders: list[dict], all_runs: list[dict]) -> str:
         lines.append("")
         lines.append("### 4. Longitudinal Revision & Compiler History (Platforms with Multiple Runs)")
         lines.append("")
-        lines.append("| CPU / Platform (`OS`) | Run Directory | `PerfectHash` SHA | Lookup Compiler | Best Lookup (`ns/key`) | Online JIT (`ns/key`) | `HashKeys` (`ns/key`)<br>ISA · Build Compiler | CompactPilot (`ns/key`) | By |")
+        lines.append("| CPU / Platform (`OS`) | Run Directory | `PerfectHash` SHA | Lookup Compiler | Best Lookup (`ns/key`) | Online JIT (`ns/key`) | `HashKeys` (`ns/key`)<br>ISA · NEON Dispatch · Build Compiler | CompactPilot (`ns/key`) | By |")
         lines.append("| :--- | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: |")
         for _, grp in sorted(multi.items()):
             for r in sorted(grp, key=lambda x: (x["run_id"], x["best_ns"])):
@@ -436,6 +448,7 @@ def main() -> None:
     for key in ("memory_summary", "memory_populated_dimms", "l3_summary"):
         if any(key in run for run in all_runs):
             csv_cols.append(key)
+    csv_cols.extend(("hk_best_dispatch", "hk_best_dispatch_source"))
 
     outputs = {readme_path: updated_readme}
     for name, rows in (("leaderboard", leaders), ("all_runs", all_runs)):

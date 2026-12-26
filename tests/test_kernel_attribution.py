@@ -91,7 +91,9 @@ class KernelAttributionTests(unittest.TestCase):
 
     def test_exports_and_sync_check(self):
         run = self.summary("Uniform32_31016,MultiplyShiftRX,HashKeys,NEON,0.2\n")
-        self.assertIn("NEON · Clang 18 build", pages.row(1, run))
+        self.assertEqual(run["hk_best_dispatch"], "unknown")
+        self.assertIsNone(run["hk_best_dispatch_source"])
+        self.assertIn("NEON · unknown dispatch · Clang 18 build", pages.row(1, run))
         with patch.object(sys, "argv", ["rebuild_leaderboard.py"]):
             lb.main()
             sys.argv.append("--check")
