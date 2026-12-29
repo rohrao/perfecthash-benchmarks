@@ -430,7 +430,10 @@ WASM_COLUMNS = [
 
 
 def summarize_wasm_run(run_dir: Path) -> dict:
-    sub, rows = read_wasm_run(run_dir, data_root=ROOT / "data-wasm")
+    try:
+        sub, rows = read_wasm_run(run_dir, data_root=ROOT / "data-wasm")
+    except (ValueError, OSError) as exc:
+        raise ValueError(f"{run_dir.relative_to(ROOT)}: {exc}") from exc
 
     # Sweeps can measure the same tier with several hashes. Compare each
     # contract independently and keep baselines out of both rankings.
@@ -467,7 +470,7 @@ def summarize_wasm_run(run_dir: Path) -> dict:
 
 def wasm_snapshots() -> dict[Path, str]:
     root = ROOT / "data-wasm"
-    runs = [summarize_wasm_run(d) for d in sorted(discover_wasm_runs(root))]
+    runs = [summarize_wasm_run(d) for d in sorted(discover_wasm_runs(root), key=Path.as_posix)]
 
     leaders = {}
     for run in sorted(runs, key=lambda r: (r["dataset_id"], r["best_ns"], r["rel_path"])):

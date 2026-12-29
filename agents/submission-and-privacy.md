@@ -89,7 +89,8 @@ Before committing:
    python3 scripts/rebuild_leaderboard.py
    python3 scripts/rebuild_leaderboard.py --check
    ```
-   Both commands must exit with code `0`.
+   All commands must exit with code `0`. The rebuild can also refresh
+   browser snapshots. Leave `data-wasm/` out of native PRs.
 
 ### Memory and cache metadata
 

@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise browser submissions and the two leaderboard check modes offline."""
 import csv
+import hashlib
+from http.client import IncompleteRead
+import io
 import json
 from pathlib import Path
 import sys
@@ -162,13 +165,23 @@ class WasmLeaderboardTests(WasmFixture):
             self.sub.update(github_user=user, browser_engine=browser, dataset_id=dataset, number_of_keys=n)
             for row in self.rows:
                 row.update(n=str(n), fixture=dataset)
-            self.write(self.run_dir.parents[1] / user / self.run_dir.name)
+                if row["tier"] in ("Baseline_JS_Map", "Baseline_WASM_BinarySearch"):
+                    row.update(elements=str(n))
+            engine = "v8" if "V8" in browser else "webkit"
+            self.write(self.run_dir.parents[1] / user / f"20261229-ios-{engine}-045bdaf6")
         snapshots = leaderboard.wasm_snapshots()
         self.assertEqual(len(json.loads(snapshots[self.wasm / "all_runs.json"])), 4)
         leaders = json.loads(snapshots[self.wasm / "leaderboard.json"])
         self.assertEqual({r["github_user"] for r in leaders}, {"another", "third", "fourth"})
         self.assertTrue(all(r["best_hash"] == "MultiplyShiftRX" and r["rawdog_simd128_ns"] == 0.5
                             for r in leaders))
+
+    def test_case_sensitive_run_order(self):
+        self.sub.update(github_user="Zed", github_user_id=456)
+        self.write(self.run_dir.parents[1] / "Zed" / self.run_dir.name)
+        snapshots = leaderboard.wasm_snapshots()
+        runs = json.loads(snapshots[self.wasm / "all_runs.json"])
+        self.assertEqual([r["github_user"] for r in runs], ["Zed", "octocat"])
 
     def test_bad_run_stops_check_and_rebuild(self):
         self.rebuild()
@@ -200,9 +213,17 @@ class WasmValidationTests(WasmFixture):
                         submitted_utc="2026-12-29T18:30:00.123+00:00")
         for row in self.rows:
             row.update(fixture="mshtml-37209", n="37209")
+            if row["tier"] in ("Baseline_JS_Map", "Baseline_WASM_BinarySearch"):
+                row.update(elements="37209")
         self.env.update(hardware_concurrency=None, ua_model_hint="Phone", webgl_renderer_hint=None,
                         plausibility_flags=["Please check browser engine"])
         self.check()
+
+    def test_compact_pilot_only(self):
+        self.sub.update(layout_id="compact_pilot", primary_hash="CompactPilot")
+        self.rows = [r for r in self.rows if r["tier"] in validator.WASM_OTHER_TIERS]
+        self.check()
+        self.reject_fields(self.sub, {"layout_id": ["classic"], "primary_hash": ["MultiplyShiftRX"]})
 
     def test_discovery_empty_and_incomplete(self):
         def main(*args):
@@ -215,6 +236,8 @@ class WasmValidationTests(WasmFixture):
         self.write()
         main()
         main(str(self.run_dir))
+        (self.root / "scripts").mkdir()
+        main(str(self.root / "scripts" / ".." / self.run_dir.relative_to(self.root)))
         (self.run_dir / "submission.json").unlink()
         with self.assertRaises(SystemExit):
             main("--allow-empty")
@@ -230,6 +253,8 @@ class WasmValidationTests(WasmFixture):
         for path in (self.root / slug / user / run, self.run_dir.parent, self.run_dir / "extra",
                      root / "x" / user / run, root / ("x" * 49) / user / run, root / "bad--slug" / user / run,
                      root / slug / "-bad" / run, root / slug / ("a" * 40) / run, root / slug / user / "bad.id",
+                     root / slug / user / "20261229-android-webkit-045bdaf6",
+                     root / slug / user / "20261229-ios-v8-045bdaf6",
                      root / slug / user / "20261228-ios-webkit-045bdaf6",
                      root / slug / user / "20261229-ios-webkit-deadbeef"):
             with self.subTest(path=path):
@@ -318,12 +343,13 @@ class WasmValidationTests(WasmFixture):
         })
 
     def test_privacy_and_version_numbers(self):
-        for browser in ("Chrome 132.0.6834.83", "Chrome 132.0.1.83"):
+        self.run_dir = self.run_dir.with_name("20261229-ios-browser-045bdaf6")
+        for browser in ("Chrome 132.0.6834.83", "Chrome 132.0.1.83", "Chrome 127.0.0.0"):
             self.env["browser_engine"] = self.sub["browser_engine"] = browser
             self.check()
         unsafe = ["x" * 129, "a\x00b", "a\nb", "x\u202eb", "[link](target)", "<img>", "../test",
                   "C:\\Users\\example", "reader@example.invalid", "aa:bb:cc:dd:ee:ff", "=1+2", "  @x",
-                  "2001:db8::1", "10.1.2.3", "172.16.0.9", "192.168.1.42", "100.127.0.1", "203.0.113.23"]
+                  "2001:db8::1", "10.1.2.3", "lan_192.168.1.1", "172.16.0.9", "192.168.1.42", "100.127.0.1", "203.0.113.23"]
         self.reject_fields(self.env, {"ua_model_hint": unsafe, "plausibility_flags": [["10.2.3.4"]]})
         self.reject_fields(self.sub, {"device_category": unsafe})
         self.reject_fields(self.rows[0], {"cpu": unsafe})
@@ -343,9 +369,11 @@ class WasmValidationTests(WasmFixture):
             path.write_text(bad, encoding="utf-8")
             self.assertTrue(validator.validate_wasm_run_dir(self.run_dir))
         rows = self.rows
-        for count in (0, 6, 7, 8, 64, 65):
+        for count in (0, 6, 7, 8, 65):
             self.rows = (rows * 6)[:count]
-            self.check(8 <= count <= 64)
+            self.check(count == 8)
+        self.rows = rows + [rows[0]]
+        self.check(False)
         self.rows = [dict(r, contract="throughput") for r in rows]
         self.check(False)
 
@@ -362,6 +390,19 @@ class WasmValidationTests(WasmFixture):
         self.rows[0].update(q3_ns_per_key="2.999", gkeys_per_s="0.348")
         self.check()
 
+    def test_tier_and_device_consistency(self):
+        self.reject_fields(self.rows[0], {"cpu": ["Other device"], "os": ["Windows"], "bits": ["32"],
+                                         "graph": ["BipartitePow2"], "width": ["4"], "isa": ["JS"]})
+        js = next(r for r in self.rows if r["tier"] == "Baseline_JS_Map")
+        self.reject_fields(js, {"tier": ["CompactPilot_WASM", "Baseline_WASM_FlatHash"]})
+        self.sub["simd128"] = self.env["wasm_simd128"] = False
+        self.rows = [r for r in self.rows if r["tier"] != "RawDog_WASM_SIMD128"]
+        self.check(False)
+        for row in self.rows:
+            if row["tier"] == "AOT_WASM_SIMD128":
+                row["isa"] = "wasm32"
+        self.check()
+
     def test_physics_floors_and_ceiling(self):
         for row, floor in ((self.rows[0], 0.20), (self.rows[1], 0.55), (self.rows[-1], 2.50)):
             for ns in (floor - 0.001, floor, 50000, 50000.01):
@@ -373,16 +414,49 @@ class WasmValidationTests(WasmFixture):
         table = dict(hash_name="XorShiftMultiplyRX", seeds=[0xfd41fd13, 0x603a7e63, 0x0f0c19, 0, 0],
                      bank1_elements=64, bank2_elements=64, number_of_table_elements=128, bits_per_key=33.57)
         self.sub["chm_table"] = table
+        for row in self.rows:
+            if row["hash"] == table["hash_name"]:
+                row["elements"] = "128"
         keys = tuple(i * 0x9e3779b9 & 0xffffffff for i in range(1, 62))
         with patch.object(validator, "wasm_keys", return_value=keys) as load:
             self.check()
             load.assert_called_once_with("hologram-31016")
+            with patch.dict(self.rows[0], elements="129"):
+                self.check(False)
+            with patch.dict(table, bits_per_key=32):
+                self.check(False)
+            with patch.object(self, "rows", [dict(r, hash="MultiplyShiftRX") if r["graph"] == "FastRange" else r
+                                             for r in self.rows]):
+                self.check(False)
             self.reject_fields(table, {
                 "hash_name": ["MultiplyShiftRX", "unknown"], "extra": [1], "bank1_elements": [True, -1],
                 "number_of_table_elements": [128.0, 129], "bank2_elements": [0, 64.0],
                 "seeds": [[0] * 4, [0] * 6, [0] * 5, [True] * 5, [2**32] * 5, [-1] * 5, "12345"],
                 "bits_per_key": [7.99, 256.01, "32", float("nan")],
             })
+
+    def test_key_sources_and_fetch_failures(self):
+        raw = bytes.fromhex("04030201")
+        fixture = (1, "keys/example.keys", hashlib.sha256(raw).hexdigest())
+        validator.wasm_keys.cache_clear()
+        self.addCleanup(validator.wasm_keys.cache_clear)
+        with patch.dict(validator.WASM_DATASETS, example=fixture), patch.object(validator, "urlopen") as fetch:
+            for bad in (b"", raw[:-1], bytes(4), raw + b"extra"):
+                fetch.return_value = io.BytesIO(bad)
+                with self.assertRaisesRegex(ValueError, "key file"):
+                    validator.wasm_keys("example")
+            fetch.side_effect = IncompleteRead(b"")
+            with self.assertRaisesRegex(ValueError, "cannot download"):
+                validator.wasm_keys("example")
+            fetch.side_effect = None
+            fetch.return_value = io.BytesIO(raw)
+            self.assertEqual(validator.wasm_keys("example"), (0x01020304,))
+            validator.wasm_keys.cache_clear()
+            fetch.reset_mock()
+            (self.root / "harness").mkdir()
+            (self.root / "harness/example.keys").write_bytes(raw)
+            self.assertEqual(validator.wasm_keys("example"), (0x01020304,))
+            fetch.assert_not_called()
 
     def test_canonical_key_digest_is_required(self):
         validator.wasm_keys.cache_clear()
