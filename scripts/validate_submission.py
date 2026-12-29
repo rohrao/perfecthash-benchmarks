@@ -714,7 +714,7 @@ def wasm_object(pairs: list[tuple]) -> dict:
 
 def wasm_text(value: str, field: str) -> None:
     if (not isinstance(value, str) or not 1 <= len(value) <= 128 or not value.isprintable()
-            or not value.strip() or value.lstrip()[0] in "=+-@" or ".." in value
+            or not value.strip() or value.lstrip()[0] in "=+-" or "@" in value or ".." in value
             or re.search(r"[<>/\\\[\]]", value)):
         raise ValueError(f"unsafe or invalid text in {field}")
     # Inspect decoded strings too. A four-part browser version can look like
@@ -732,6 +732,12 @@ def wasm_text(value: str, field: str) -> None:
     if re.search(r"::|(?:\b[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|(?:\b[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b"
                  r"|\b(?:cookie|token|authorization)\s*[:=]", value, re.I):
         raise ValueError(f"private identifier in {field}")
+
+
+def wasm_engine_slug(browser: str) -> str:
+    """Use the demo's engine identifier for paths and leaderboard groups."""
+    match = re.search(r"\((WebKit|V8|SpiderMonkey)\)$", browser)
+    return match[1].lower() if match else "browser"
 
 
 def validate_wasm_metadata(sub: dict, env: dict, slug: str, user: str, run_id: str) -> None:
@@ -753,9 +759,9 @@ def validate_wasm_metadata(sub: dict, env: dict, slug: str, user: str, run_id: s
     if not isinstance(stamp, str) or not re.fullmatch(
             r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|\+00:00)", stamp):
         raise ValueError("expected ISO-8601 UTC submitted_utc")
-    day = datetime.fromisoformat(stamp.replace("Z", "+00:00")).date().isoformat().replace("-", "")
-    engine = re.search(r"\((WebKit|V8|SpiderMonkey)\)$", sub["browser_engine"])
-    engine_slug = engine[1].lower() if engine else "browser"
+    # Only parse through whole seconds for consistent fractions on Python 3.10+.
+    day = datetime.fromisoformat(stamp[:19]).date().isoformat().replace("-", "")
+    engine_slug = wasm_engine_slug(sub["browser_engine"])
     if run_id != f"{day}-{sub['os'].lower()}-{engine_slug}-{sha[:8]}":
         raise ValueError("expected YYYYMMDD-os-engine-shortsha matching submission.json")
     dataset = sub["dataset_id"]
@@ -918,10 +924,13 @@ def verify_wasm_chm(table: dict, layout: str, keys: tuple[int, ...]) -> None:
 
 
 def wasm_element_bits(layout: str, n: int, elements: int) -> int:
-    # The demo can store FastRange indices for both datasets in 16 bits.
-    if layout in ("fastrange", "fastrange_skew") or (n <= 32767 and elements <= 65536):
-        return 16
-    return 32
+    # Check every row, including secondary hashes in a sweep. Only the
+    # primary table has bank and seed metadata for a full reconstruction.
+    fast = layout in ("fastrange", "fastrange_skew")
+    bits = 16 if fast or (n <= 32767 and elements <= 65536) else 32
+    if not 2 * n <= elements <= 256 * n // bits or (not fast and elements & (elements - 1)):
+        raise ValueError("invalid Chm01 element count for dataset and layout")
+    return bits
 
 
 def validate_wasm_table(sub: dict, rows: list[dict]) -> None:
@@ -952,12 +961,11 @@ def validate_wasm_table(sub: dict, rows: list[dict]) -> None:
     total = table["number_of_table_elements"]
     if any(int(r["elements"]) != total for r in primary):
         raise ValueError("inconsistent primary Chm01 measurement")
-    keys = wasm_keys(sub["dataset_id"])
-    n = len(keys)
+    n = sub["number_of_keys"]
     bits = wasm_element_bits(sub["layout_id"], n, total)
     if bpk != ((total * bits * 100 + n // 2) // n) / 100:
         raise ValueError("bits_per_key disagrees with Chm01 table size")
-    verify_wasm_chm(table, sub["layout_id"], keys)
+    verify_wasm_chm(table, sub["layout_id"], wasm_keys(sub["dataset_id"]))
 
 
 def validate_wasm_result(row: dict, sub: dict) -> None:
@@ -1008,6 +1016,8 @@ def validate_wasm_result(row: dict, sub: dict) -> None:
         floor = 2.50
     if not floor <= ns <= 50000:
         raise ValueError(f"{tier} {contract} outside {floor}..50000 ns/key")
+    # The submission protocol specifies an absolute 0.015 Gkeys/s tolerance.
+    # Snapshots always derive the actual rate from the median.
     if not minimum <= q1 <= ns <= q3 * 1.001 or not 1 / ns - 0.015 <= gkeys <= 1 / ns + 0.015:
         raise ValueError("inconsistent quartiles or gkeys_per_s")
 
@@ -1053,6 +1063,10 @@ def read_wasm_run(run_dir: Path, *, data_root: Path) -> tuple[dict, list[dict]]:
             raise ValueError("expected 8..64 WASM result rows")
         if len({(r["tier"], r["hash"], r["contract"]) for r in rows}) != len(rows):
             raise ValueError("duplicate WASM measurement")
+        sizes = {}
+        for row in rows:
+            if row["tier"] in WASM_CHM_TIERS and sizes.setdefault(row["hash"], row["elements"]) != row["elements"]:
+                raise ValueError("inconsistent Chm01 element counts for the same hash")
         if {r["contract"] for r in rows if not r["tier"].startswith("Baseline_")} != {"throughput", "latency"}:
             raise ValueError("missing PerfectHash throughput or latency")
         # Validate shapes and length limits before scanning free-form text.
@@ -1117,7 +1131,11 @@ def main() -> None:
     for r in runs:
         all_errors.extend(validate_run_dir(r, manifest_sha))
     for r in wasm:
-        all_errors.extend(validate_wasm_run_dir(r))
+        # Fail fast, in particular when a canonical fixture is unavailable.
+        errors = validate_wasm_run_dir(r)
+        if errors:
+            all_errors.extend(errors)
+            break
 
     if all_errors:
         for e in all_errors:

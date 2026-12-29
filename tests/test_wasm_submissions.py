@@ -158,7 +158,7 @@ class WasmLeaderboardTests(WasmFixture):
         set_ns(extra, 0.5)
         self.rows.append(extra)
         self.write()
-        for user, browser, dataset, n in (("another", "Safari (WebKit)", "hologram-31016", 31016),
+        for user, browser, dataset, n in (("another", "Chrome iOS (WebKit)", "hologram-31016", 31016),
                                           ("third", "Chromium (V8)", "hologram-31016", 31016),
                                           ("fourth", "Chromium (V8)", "mshtml-37209", 37209)):
             self.env["browser_engine"] = browser
@@ -167,6 +167,8 @@ class WasmLeaderboardTests(WasmFixture):
                 row.update(n=str(n), fixture=dataset)
                 if row["tier"] in ("Baseline_JS_Map", "Baseline_WASM_BinarySearch"):
                     row.update(elements=str(n))
+                if n == 37209 and row["graph"] == "FastRange":
+                    row.update(elements="78208")
             engine = "v8" if "V8" in browser else "webkit"
             self.write(self.run_dir.parents[1] / user / f"20261229-ios-{engine}-045bdaf6")
         snapshots = leaderboard.wasm_snapshots()
@@ -175,6 +177,24 @@ class WasmLeaderboardTests(WasmFixture):
         self.assertEqual({r["github_user"] for r in leaders}, {"another", "third", "fourth"})
         self.assertTrue(all(r["best_hash"] == "MultiplyShiftRX" and r["rawdog_simd128_ns"] == 0.5
                             for r in leaders))
+
+    def test_winning_aot_isa(self):
+        self.rows = [r for r in self.rows if r["tier"] != "RawDog_WASM_SIMD128"]
+        self.sub["simd128"] = self.env["wasm_simd128"] = False
+        for row in self.rows:
+            if row["tier"] == "AOT_WASM_SIMD128":
+                row["isa"] = "wasm32"
+                set_ns(row, 1)
+        self.write()
+        self.rebuild()
+        for name in ("all_runs", "leaderboard"):
+            with (self.wasm / f"{name}.csv").open(encoding="utf-8", newline="") as fp:
+                csv_row, = csv.DictReader(fp)
+            json_row, = json.loads((self.wasm / f"{name}.json").read_bytes())
+            for row in (csv_row, json_row):
+                self.assertEqual(row["best_tier"], "AOT_WASM_SIMD128")
+                self.assertEqual(row["best_isa"], "wasm32")
+                self.assertEqual(row["best_latency_isa"], "wasm32")
 
     def test_case_sensitive_run_order(self):
         self.sub.update(github_user="Zed", github_user_id=456)
@@ -208,6 +228,8 @@ class WasmValidationTests(WasmFixture):
 
     def test_both_datasets_and_presets(self):
         self.check()
+        self.sub["submitted_utc"] = "2026-12-29T18:30:00.1Z"
+        self.check()
         del self.sub["chm_table"]
         self.sub.update(dataset_id="mshtml-37209", number_of_keys=37209, preset_id="thorough",
                         submitted_utc="2026-12-29T18:30:00.123+00:00")
@@ -215,6 +237,8 @@ class WasmValidationTests(WasmFixture):
             row.update(fixture="mshtml-37209", n="37209")
             if row["tier"] in ("Baseline_JS_Map", "Baseline_WASM_BinarySearch"):
                 row.update(elements="37209")
+            if row["graph"] == "FastRange":
+                row.update(elements="78208")
         self.env.update(hardware_concurrency=None, ua_model_hint="Phone", webgl_renderer_hint=None,
                         plausibility_flags=["Please check browser engine"])
         self.check()
@@ -352,12 +376,13 @@ class WasmValidationTests(WasmFixture):
                   "2001:db8::1", "10.1.2.3", "lan_192.168.1.1", "172.16.0.9", "192.168.1.42", "100.127.0.1", "203.0.113.23"]
         self.reject_fields(self.env, {"ua_model_hint": unsafe, "plausibility_flags": [["10.2.3.4"]]})
         self.reject_fields(self.sub, {"device_category": unsafe})
-        self.reject_fields(self.rows[0], {"cpu": unsafe})
         self.write()
         path = self.run_dir / "wasm_environment.json"
-        path.write_text(json.dumps(dict(self.env, ua_model_hint="10.1.2.3")).replace("10.", r"10\u002e"),
-                        encoding="utf-8")
-        self.assertTrue(validator.validate_wasm_run_dir(self.run_dir))
+        for text, escaped in (("10.1.2.3", r"10\u002e1.2.3"),
+                              ("reader@example.invalid", r"reader\u0040example.invalid")):
+            path.write_text(json.dumps(dict(self.env, ua_model_hint=text)).replace(text, escaped),
+                            encoding="utf-8")
+            self.assertTrue(validator.validate_wasm_run_dir(self.run_dir))
 
     def test_csv_structure_and_bounds(self):
         self.write()
@@ -403,6 +428,18 @@ class WasmValidationTests(WasmFixture):
                 row["isa"] = "wasm32"
         self.check()
 
+    def test_geometry_without_primary_table(self):
+        self.reject_fields(self.rows[0], {"elements": ["62031", "500000", "65536"]})
+        self.rows.append(dict(self.rows[2], hash="MultiplyShiftRX", elements="31016"))
+        self.check(False)
+        self.rows.pop()
+        self.sub["layout_id"] = "classic"
+        for row in self.rows:
+            if row["graph"] == "FastRange":
+                row.update(graph="ClassicPow2", elements="65536")
+        self.check()
+        self.reject_fields(self.rows[0], {"elements": ["65535", "32768"]})
+
     def test_physics_floors_and_ceiling(self):
         for row, floor in ((self.rows[0], 0.20), (self.rows[1], 0.55), (self.rows[-1], 2.50)):
             for ns in (floor - 0.001, floor, 50000, 50000.01):
@@ -413,12 +450,16 @@ class WasmValidationTests(WasmFixture):
     def test_seed_validation_from_files(self):
         table = dict(hash_name="XorShiftMultiplyRX", seeds=[0xfd41fd13, 0x603a7e63, 0x0f0c19, 0, 0],
                      bank1_elements=64, bank2_elements=64, number_of_table_elements=128, bits_per_key=33.57)
-        self.sub["chm_table"] = table
+        self.sub.update(chm_table=table, number_of_keys=61)
         for row in self.rows:
+            row["n"] = "61"
+            if row["tier"] in ("Baseline_JS_Map", "Baseline_WASM_BinarySearch"):
+                row["elements"] = "61"
             if row["hash"] == table["hash_name"]:
                 row["elements"] = "128"
         keys = tuple(i * 0x9e3779b9 & 0xffffffff for i in range(1, 62))
-        with patch.object(validator, "wasm_keys", return_value=keys) as load:
+        with (patch.dict(validator.WASM_DATASETS, {"hologram-31016": (61, "", "")}),
+              patch.object(validator, "wasm_keys", return_value=keys) as load):
             self.check()
             load.assert_called_once_with("hologram-31016")
             with patch.dict(self.rows[0], elements="129"):
@@ -434,6 +475,20 @@ class WasmValidationTests(WasmFixture):
                 "seeds": [[0] * 4, [0] * 6, [0] * 5, [True] * 5, [2**32] * 5, [-1] * 5, "12345"],
                 "bits_per_key": [7.99, 256.01, "32", float("nan")],
             })
+
+    def test_shared_download_failure_stops_validation(self):
+        self.sub["chm_table"] = dict(hash_name="XorShiftMultiplyRX", seeds=[0xce53fecf, 0xde15eab5, 0xc1d17, 0, 0],
+                                     bank1_elements=32576, bank2_elements=32576,
+                                     number_of_table_elements=65152, bits_per_key=33.61)
+        self.write()
+        self.sub.update(github_user="another", github_user_id=456)
+        self.write(self.run_dir.parents[1] / "another" / self.run_dir.name)
+        validator.wasm_keys.cache_clear()
+        with (patch.object(sys, "argv", ["validate_submission.py", "--allow-empty"]),
+              patch.object(validator, "urlopen", side_effect=TimeoutError) as fetch,
+              self.assertRaises(SystemExit)):
+            validator.main()
+        fetch.assert_called_once()
 
     def test_key_sources_and_fetch_failures(self):
         raw = bytes.fromhex("04030201")

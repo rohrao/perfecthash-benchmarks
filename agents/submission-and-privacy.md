@@ -16,6 +16,8 @@ The app submits exactly three regular, non-executable files (up to 256 KiB
 each) under `data-wasm/<device-slug>/<github-user>/<YYYYMMDD-os-engine-sha8>/`.
 Use a lowercase kebab-case device slug of 2–48 characters, the GitHub login,
 the UTC submission date and the first eight digits of the PerfectHash SHA.
+Run validation and rebuilds on a filesystem that preserves file modes.
+Mounts that report every file as executable will fail the safety check.
 
 - `submission.json` records schema `1.0.0`, track `wasm`, provenance,
   configuration, verification flags and the optional Chm01 table.

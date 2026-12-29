@@ -12,7 +12,7 @@ import sys
 
 from memory_info import MEMORY_TYPES
 from neon_dispatch import winning_dispatch
-from validate_submission import discover_wasm_runs, read_wasm_run
+from validate_submission import discover_wasm_runs, read_wasm_run, wasm_engine_slug
 
 ROOT = Path(__file__).resolve().parent.parent
 MAIN_HASHES = [
@@ -424,8 +424,8 @@ WASM_METADATA = (
 )
 WASM_COLUMNS = [
     *WASM_METADATA, "run_id", "rel_path", "best_ns", "best_gkeys_s", "best_tier", "best_hash",
-    "rawdog_simd128_ns", "rawdog_scalar_ns", "compact_pilot_ns", "best_latency_ns",
-    "best_latency_tier", "best_latency_hash", "js_map_ns", "vs_js_map",
+    "best_isa", "rawdog_simd128_ns", "rawdog_scalar_ns", "compact_pilot_ns", "best_latency_ns",
+    "best_latency_tier", "best_latency_hash", "best_latency_isa", "js_map_ns", "vs_js_map",
 ]
 
 
@@ -457,12 +457,14 @@ def summarize_wasm_run(run_dir: Path) -> dict:
         "best_gkeys_s": 1.0 / best_ns,
         "best_tier": best["tier"],
         "best_hash": best["hash"],
+        "best_isa": best["isa"],
         "rawdog_simd128_ns": throughput("RawDog_WASM_SIMD128"),
         "rawdog_scalar_ns": throughput("RawDog_WASM_Scalar"),
         "compact_pilot_ns": throughput("CompactPilot_WASM"),
         "best_latency_ns": float(latency["ns_per_key"]),
         "best_latency_tier": latency["tier"],
         "best_latency_hash": latency["hash"],
+        "best_latency_isa": latency["isa"],
         "js_map_ns": js_map,
         "vs_js_map": js_map / best_ns if js_map is not None else None,
     }
@@ -474,7 +476,7 @@ def wasm_snapshots() -> dict[Path, str]:
 
     leaders = {}
     for run in sorted(runs, key=lambda r: (r["dataset_id"], r["best_ns"], r["rel_path"])):
-        key = (run["dataset_id"], run["platform_slug"], run["os"], run["browser_engine"])
+        key = (run["dataset_id"], run["platform_slug"], run["os"], wasm_engine_slug(run["browser_engine"]))
         leaders.setdefault(key, run)
 
     outputs = {}
