@@ -11,6 +11,20 @@ pinned version of Plotly over HTTPS and need no Python or Jupyter installation.
 
 ---
 
+## Browser and mobile WebAssembly
+
+Run the [live demo](https://perfecthash.trent.me/demo/) on a phone, tablet or
+desktop using the Standard or Thorough preset. **Submit Results** prepares a
+three-file contribution under `data-wasm/`. See the [submission and privacy
+guide](agents/submission-and-privacy.md#browser-and-mobile-webassembly) before
+sharing your device details.
+
+Browser results have a separate leaderboard. Compare throughput and dependent
+latency within a dataset, device, OS and browser engine. The native CPU
+leaderboard below stays independent of browser submissions.
+
+---
+
 ## Point Your Favorite Coding Agent Here (Zero Manual Setup!)
 
 Got a MacBook / Mac Studio (`M1`, `M2`, `M3`, `M4`, `M5` — Air, Pro, Max, or Ultra), a Zen 4/5 or Raptor/Arrow Lake workstation, a Snapdragon X laptop, or an ARM64 server? Paste this single prompt into **Codex, Claude Code, Antigravity, Cursor, or Gemini CLI**:
@@ -354,6 +368,7 @@ perfecthash-benchmarks/
 ├── harness/                         # C++17 / C11 / Rust / RawDog / LLVM / HashKeys drivers + SHA-256 manifest
 ├── studies/                         # Paired measurements and analysis outside the leaderboard
 ├── scripts/                         # Turnkey runner, slug normalizer, privacy validator, & leaderboard builder
+├── data-wasm/                       # Browser runs and separately rebuilt snapshots, when present
 └── data/
     └── <platform-slug>/             # e.g. apple-m1, apple-m4-max, amd-threadripper-pro-7975wx
         └── <github-username>/       # e.g. tpn

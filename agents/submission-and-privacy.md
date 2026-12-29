@@ -4,9 +4,55 @@ Read this guide before committing or pushing benchmark results.
 
 ---
 
-## 1. Directory & File Layout
+## Browser and mobile WebAssembly
 
-Every benchmark run lives under a deterministic 3-level path inside `data/`:
+Use the [live demo](https://perfecthash.trent.me/demo/) with `hologram-31016`
+or `mshtml-37209` and the Standard or Thorough preset. Review the public
+GitHub login and numeric ID, device and browser labels, and coarse hardware
+hints before sharing. Exclude IP addresses, raw user agents, cookies,
+credentials, local paths and identifying device details.
+
+The app submits exactly three regular, non-executable files (up to 256 KiB
+each) under `data-wasm/<device-slug>/<github-user>/<YYYYMMDD-os-engine-sha8>/`.
+Use a lowercase kebab-case device slug of 2–48 characters, the GitHub login,
+the UTC submission date and the first eight digits of the PerfectHash SHA.
+
+- `submission.json` records schema `1.0.0`, track `wasm`, provenance,
+  configuration, verification flags and the optional Chm01 table.
+- `wasm_environment.json` records the matching device and browser, capabilities
+  and plausibility flags. Both JSON formats reject unknown or duplicate keys.
+- `results.csv` contains 8–64 rows in the demo's 19-column format, covering
+  throughput and dependent latency with at least 7 samples and 256 queries.
+  Median floors are 0.20 and 0.55 ns/key respectively, rising to 2.50 ns/key
+  for binary search latency. Both contracts cap medians at 50,000 ns/key.
+
+Run the same checks as CI before opening a PR.
+
+```bash
+python3 scripts/validate_submission.py --allow-empty
+python3 scripts/rebuild_leaderboard.py --check
+```
+
+For each supplied Chm01 table, Python reconstructs the graph and checks every
+key's lookup index. It verifies the SHA-256 of the canonical keys from a
+pinned PerfectHash revision. For offline use, provide the matching
+`keys/HologramWorld-31016.keys` and `data/mshtml-37209.keys` under
+`.cache/perfecthash-src/`. Otherwise the validator fetches the needed fixture
+from GitHub. These checks cannot authenticate a user's device or clock.
+
+**Submit only the three run files.** Concurrent runs in distinct directories
+can merge in any order. The default check validates and summarizes every
+browser run while requiring up-to-date native snapshots and README tables.
+Maintainers can separately run `python3 scripts/rebuild_leaderboard.py`
+to generate `data-wasm/{leaderboard,all_runs}.{csv,json}` and add
+`--check-wasm` to verify all snapshots. The fastest PerfectHash throughput
+wins per dataset, device, OS and browser engine. Each run also reports its
+best dependent latency and, when available, the speedup over JS Map
+(JS Map ns/key divided by the winning ns/key).
+
+## 1. Native CPU directory and file layout
+
+Every native benchmark run lives under a deterministic 3-level path inside `data/`:
 
 ```text
 data/<platform-slug>/<github-username>/<YYYYMMDD-os-arch-ph_short8>/
@@ -90,7 +136,7 @@ SMBIOS or System Information output in results, screenshots or PR text.
 
 ---
 
-## 3. Opening the Pull Request
+## 3. Opening the native CPU pull request
 
 1. Create a descriptive branch:
    ```bash
