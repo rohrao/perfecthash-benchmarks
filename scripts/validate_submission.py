@@ -5,12 +5,18 @@
 import argparse
 from collections import Counter
 import csv
+from datetime import datetime
+from functools import cache
 import hashlib
+from http.client import HTTPException
 import json
 import math
+import os
 from pathlib import Path
 import re
+import struct
 import sys
+from urllib.request import urlopen
 
 from benchmark_paths import MOUNT_ROOT, PROFILE_ROOT, REDACTED
 from cache_topology import LINUX_CACHE_SCOPE, WINDOWS_CACHE_SCOPE
@@ -32,11 +38,12 @@ LEGACY_COMMIT = "7481eea259da69a99d1c79136a0c17fc491a28fa"
 LEGACY_MANIFEST_SHAS = {
     "1bcdaa36333f18030066b1d42563ec35312bfe5fc09238e5c34c66160b34f80f",
 }
-REQUIRED_RESULT_COLS = {
+RESULT_COLUMNS = (
     "cpu", "os", "fixture", "n", "graph", "bits", "hash", "elements",
     "contract", "tier", "width", "isa", "samples", "queries",
     "ns_per_key", "q1_ns_per_key", "q3_ns_per_key", "min_ns_per_key", "gkeys_per_s",
-}
+)
+REQUIRED_RESULT_COLS = set(RESULT_COLUMNS)
 
 AOT_UNITS = {
     "AOT_C_Shared": "C",
@@ -637,36 +644,505 @@ def validate_run_dir(run_dir: Path, manifest_sha: str, *, data_root: Path | None
     return errors
 
 
+# Browser submissions are a closed, independent format. Keep snapshot names
+# out of discovery without relying on the presence of a submission.json marker.
+WASM_FILES = {"submission.json", "wasm_environment.json", "results.csv"}
+WASM_SNAPSHOTS = {"leaderboard.json", "leaderboard.csv", "all_runs.json", "all_runs.csv"}
+WASM_METADATA = {"schema_version", "platform_slug", "device_display", "os", "browser_engine"}
+WASM_SUBMISSION = WASM_METADATA | {
+    "track", "device_category", "github_user", "github_user_id", "submitted_utc",
+    "perfecthash_commit", "dataset_id", "number_of_keys", "key_bits", "preset_id",
+    "layout_id", "primary_hash", "simd128", "oracle_verified", "edge_challenge_verified",
+}
+WASM_ENVIRONMENT = WASM_METADATA | {
+    "hardware_concurrency", "wasm_simd128", "cross_origin_isolated", "screen_logical",
+    "device_pixel_ratio", "webgl_renderer_hint", "ua_platform_hint", "ua_model_hint",
+    "plausibility_flags",
+}
+WASM_HASHES = {
+    "MultiplyShiftRX", "MultiplyShiftR", "XorShiftMultiplyRX", "Mulshrolate2RX",
+    "MultiplyXorShiftMultiplyRX", "Mulshrolate4RX",
+}
+WASM_LAYOUTS = {
+    "classic": "ClassicPow2", "bipartite": "BipartitePow2",
+    "fastrange": "FastRange", "fastrange_skew": "FastRangeSkew",
+}
+WASM_CHM_TIERS = {"AOT_WASM_SIMD128", "RawDog_WASM_SIMD128", "RawDog_WASM_Scalar", "Generic_WASM_Chm01"}
+WASM_OTHER_TIERS = {
+    "CompactPilot_WASM": ("CompactPilot", "SplitMix64Pilot"),
+    "Baseline_WASM_FlatHash": ("LinearProbe50", "Fibonacci"),
+    "Baseline_WASM_BinarySearch": ("SortedArray", "LowerBound"),
+    "Baseline_JS_Map": ("JSMap", "EngineHash"),
+}
+WASM_DATASETS = {
+    "hologram-31016": (31016, "keys/HologramWorld-31016.keys",
+                       "e6e92342755fcb4991b3eac489d35ca463e8592193b0904e99756ca7f69450be"),
+    "mshtml-37209": (37209, "data/mshtml-37209.keys",
+                     "e0f1ba54b60ce817bc5e148f06c121e0889fb078701d616385b8ef9cf6b9599c"),
+}
+
+
+def discover_wasm_runs(data_root: Path) -> list[Path]:
+    if data_root.is_symlink():
+        raise ValueError("data-wasm cannot be a symlink")
+    if not data_root.exists():
+        return []
+    dirs = [data_root]
+    for depth in range(3):
+        next_dirs = []
+        for parent in dirs:
+            for path in sorted(parent.iterdir()):
+                if path.is_symlink():
+                    raise ValueError(f"unexpected symlink: {path}")
+                if depth == 0 and path.name in WASM_SNAPSHOTS:
+                    if not path.is_file() or path.stat().st_mode & 0o111:
+                        raise ValueError(f"invalid snapshot file: {path}")
+                    continue
+                if not path.is_dir():
+                    raise ValueError(f"unexpected file under data-wasm: {path}")
+                next_dirs.append(path)
+        dirs = next_dirs
+    return dirs
+
+
+def wasm_object(pairs: list[tuple]) -> dict:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate JSON field")
+    return obj
+
+
+def wasm_text(value: str, field: str) -> None:
+    if (not isinstance(value, str) or not 1 <= len(value) <= 128 or not value.isprintable()
+            or not value.strip() or value.lstrip()[0] in "=+-" or "@" in value or ".." in value
+            or re.search(r"[<>/\\\[\]]", value)):
+        raise ValueError(f"unsafe or invalid text in {field}")
+    # Inspect decoded strings too. A four-part browser version can look like
+    # an address, but never exempt a private or shared network prefix.
+    for match in re.finditer(r"(?<![0-9])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9])", value):
+        parts = list(map(int, match.group().split(".")))
+        if max(parts) > 255:
+            continue
+        a, b = parts[:2]
+        private = (a == 10 or (a == 127 and any(parts[1:])) or (a == 192 and b == 168) or (a == 172 and 16 <= b <= 31)
+                   or (a == 100 and 64 <= b <= 127))
+        if private or field != "browser_engine" or not re.search(
+                r"\b(?:Chrome|Chromium|Firefox|Safari|Edge|WebKit) v?$", value[:match.start()], re.I):
+            raise ValueError(f"IPv4 address in {field}")
+    if re.search(r"::|(?:\b[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|(?:\b[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b"
+                 r"|\b(?:cookie|token|authorization)\s*[:=]", value, re.I):
+        raise ValueError(f"private identifier in {field}")
+
+
+def wasm_engine_slug(browser: str) -> str:
+    """Use the demo's engine identifier for paths and leaderboard groups."""
+    match = re.search(r"\((WebKit|V8|SpiderMonkey)\)$", browser)
+    return match[1].lower() if match else "browser"
+
+
+def validate_wasm_metadata(sub: dict, env: dict, slug: str, user: str, run_id: str) -> None:
+    if not isinstance(sub, dict) or sub.keys() - {"chm_table"} != WASM_SUBMISSION:
+        raise ValueError("unexpected or missing submission.json fields")
+    if not isinstance(env, dict) or env.keys() != WASM_ENVIRONMENT:
+        raise ValueError("unexpected or missing wasm_environment.json fields")
+    if (sub["schema_version"] != "1.0.0" or sub["track"] != "wasm" or sub["platform_slug"] != slug
+            or sub["github_user"] != user or type(sub["github_user_id"]) is not int or sub["github_user_id"] <= 0):
+        raise ValueError("invalid WASM schema, track, platform or GitHub identity")
+    if any(sub[k] != env[k] for k in WASM_METADATA):
+        raise ValueError("inconsistent WASM environment metadata")
+    for k in ("device_display", "device_category", "os", "browser_engine"):
+        wasm_text(sub[k], k)
+    sha = sub["perfecthash_commit"]
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("invalid perfecthash_commit")
+    stamp = sub["submitted_utc"]
+    if not isinstance(stamp, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|\+00:00)", stamp):
+        raise ValueError("expected ISO-8601 UTC submitted_utc")
+    # Only parse through whole seconds for consistent fractions on Python 3.10+.
+    day = datetime.fromisoformat(stamp[:19]).date().isoformat().replace("-", "")
+    engine_slug = wasm_engine_slug(sub["browser_engine"])
+    if run_id != f"{day}-{sub['os'].lower()}-{engine_slug}-{sha[:8]}":
+        raise ValueError("expected YYYYMMDD-os-engine-shortsha matching submission.json")
+    dataset = sub["dataset_id"]
+    if (not isinstance(dataset, str) or dataset not in WASM_DATASETS
+            or type(sub["number_of_keys"]) is not int or sub["number_of_keys"] != WASM_DATASETS[dataset][0]
+            or type(sub["key_bits"]) is not int or sub["key_bits"] != 32):
+        raise ValueError("invalid WASM dataset, number_of_keys or key_bits")
+    if (sub["preset_id"] not in ("standard", "thorough") or sub["layout_id"] not in (*WASM_LAYOUTS, "compact_pilot")
+            or sub["primary_hash"] not in (*WASM_HASHES, "CompactPilot")):
+        raise ValueError("invalid WASM preset, layout or primary hash")
+    if (sub["layout_id"] == "compact_pilot") != (sub["primary_hash"] == "CompactPilot"):
+        raise ValueError("CompactPilot layout and hash must agree")
+    if sub["oracle_verified"] is not True or sub["edge_challenge_verified"] is not True:
+        raise ValueError("missing oracle or edge challenge verification")
+    if (type(sub["simd128"]) is not bool or env["wasm_simd128"] is not sub["simd128"]
+            or type(env["cross_origin_isolated"]) is not bool):
+        raise ValueError("invalid WASM capability flags")
+    cores = env["hardware_concurrency"]
+    ratio = env["device_pixel_ratio"]
+    if cores is not None and (type(cores) is not int or cores <= 0):
+        raise ValueError("invalid hardware_concurrency")
+    if type(ratio) not in (int, float) or not math.isfinite(ratio) or ratio <= 0:
+        raise ValueError("invalid device_pixel_ratio")
+    screen = env["screen_logical"]
+    if screen is not None:
+        wasm_text(screen, "screen_logical")
+        if not re.fullmatch(r"[1-9][0-9]*x[1-9][0-9]*", screen):
+            raise ValueError("invalid screen_logical")
+    for k in ("webgl_renderer_hint", "ua_platform_hint", "ua_model_hint"):
+        if env[k] is not None:
+            wasm_text(env[k], k)
+    if not isinstance(env["plausibility_flags"], list):
+        raise ValueError("expected a list of plausibility_flags")
+    for flag in env["plausibility_flags"]:
+        wasm_text(flag, "plausibility_flags")
+
+
+@cache
+def wasm_keys(dataset: str) -> tuple[int, ...]:
+    # Use the native runner's source cache when available. A fresh checkout
+    # needs only the fixed public fixture, never a URL or revision from a PR.
+    n, path, digest = WASM_DATASETS[dataset]
+    revision = "045bdaf655153351bf48e8f914cd6669ca29354b"
+    local = ROOT / ".cache/perfecthash-src" / path
+    bundled = ROOT / "harness" / Path(path).name
+    if bundled.is_file():
+        local = bundled
+    if local.is_file():
+        with local.open("rb") as fp:
+            raw = fp.read(4 * n + 1)
+    else:
+        url = f"https://raw.githubusercontent.com/tpn/perfecthash/{revision}/{path}"
+        try:
+            with urlopen(url, timeout=15) as response:
+                raw = response.read(4 * n + 1)
+        except (OSError, HTTPException) as exc:
+            raise ValueError(f"cannot download canonical keys, retry or provide .cache/perfecthash-src/{path}") from exc
+    if len(raw) != n * 4 or hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError(f"canonical {dataset} key file failed verification")
+    return struct.unpack(f"<{n}I", raw)
+
+
+def verify_wasm_chm(table: dict, layout: str, keys: tuple[int, ...]) -> None:
+    """Rebuild Chm01 from the submitted seeds and verify every canonical slot."""
+    n = len(keys)
+    total = table["number_of_table_elements"]
+    bank1, bank2 = table["bank1_elements"], table["bank2_elements"]
+    name = table["hash_name"]
+    s1, s2, s3, s4, s5 = table["seeds"]
+    shift, r1, r2 = s3 & 31, (s3 >> 8) & 31, (s3 >> 16) & 31
+    fast = layout in ("fastrange", "fastrange_skew")
+
+    # Bound all allocations first. Even 16-bit entries cost at least 16 bits
+    # each under the 256 bits/key limit. The demo also uses enlarged banks.
+    if bank1 + bank2 != total or not 2 * n <= total <= 16 * n:
+        raise ValueError("inconsistent Chm01 table size")
+    if fast:
+        if min(bank1, bank2) < n:
+            raise ValueError("undersized FastRange bank")
+        index_mask = 0xffff  # Both canonical datasets fit in 16 bits.
+    else:
+        if layout not in ("classic", "bipartite") or bank1 & (bank1 - 1):
+            raise ValueError("invalid power-of-two Chm01 layout")
+        if bank2 != (0 if layout == "classic" else bank1):
+            raise ValueError("inconsistent Chm01 banks")
+        if name != "MultiplyShiftR" and 1 << (32 - shift) > bank1:
+            raise ValueError("Chm01 shift exceeds bank capacity")
+        index_mask = total // 2 - 1
+
+    # PhWasmChm01VerticesForHash uses unsigned 32-bit products and rotates.
+    mask = 0xffffffff
+
+    def rotr(x, bits):
+        return ((x >> bits) | (x << (32 - bits))) & mask
+
+    left, right = [], []
+    degree = [0] * total
+    incident = [0] * total
+    for i, key in enumerate(keys):
+        if name == "XorShiftMultiplyRX":
+            a, b = (key ^ (key >> r1)), (key ^ (key >> r2))
+        else:
+            a = b = key
+        a, b = (a * s1) & mask, (b * s2) & mask
+        if name == "MultiplyShiftR":
+            if fast:
+                a, b = rotr(a, shift), rotr(b, r1)
+            else:
+                a, b = (a >> shift) & (bank1 - 1), (b >> r1) & (bank1 - 1)
+        elif name == "MultiplyXorShiftMultiplyRX":
+            a = ((a ^ (a >> r1)) * s4) & mask
+            b = ((b ^ (b >> r2)) * s5) & mask
+        elif name == "Mulshrolate2RX":
+            a, b = rotr(a, r1), rotr(b, r2)
+        elif name == "Mulshrolate4RX":
+            a, b = (rotr(a, r1) * s4) & mask, (rotr(b, r2) * s5) & mask
+        elif name not in ("MultiplyShiftRX", "XorShiftMultiplyRX"):
+            raise ValueError("unsupported Chm01 hash")
+
+        if fast:
+            a, b = (a * bank1) >> 32, (b * bank2) >> 32
+        elif name != "MultiplyShiftR":
+            a, b = a >> shift, b >> shift
+        if bank2:
+            b += bank1
+        if a == b:
+            raise ValueError("Chm01 self-loop")
+        left.append(a)
+        right.append(b)
+        degree[a] += 1
+        degree[b] += 1
+        incident[a] ^= i
+        incident[b] ^= i
+
+    # Each leaf's XOR of incident edge IDs gives its sole remaining edge.
+    leaves = [v for v, count in enumerate(degree) if count == 1]
+    peeled = []
+    while leaves:
+        v = leaves.pop()
+        if not degree[v]:
+            continue
+        i = incident[v]
+        w = left[i] ^ right[i] ^ v
+        peeled.append(v)
+        incident[w] ^= i
+        degree[w] -= 1
+        if degree[w] == 1:
+            leaves.append(w)
+    if len(peeled) != n:
+        raise ValueError("Chm01 seeds leave a cycle")
+
+    assigned = [0] * total
+    for v in reversed(peeled):
+        i = incident[v]
+        w = left[i] ^ right[i] ^ v
+        assigned[v] = (i - assigned[w]) & index_mask
+    for i, (a, b) in enumerate(zip(left, right)):
+        if (assigned[a] + assigned[b]) & index_mask != i:
+            raise ValueError("Chm01 lookup failed to reproduce the key index")
+
+
+def wasm_element_bits(layout: str, n: int, elements: int) -> int:
+    # Check every row, including secondary hashes in a sweep. Only the
+    # primary table has bank and seed metadata for a full reconstruction.
+    fast = layout in ("fastrange", "fastrange_skew")
+    bits = 16 if fast or (n <= 32767 and elements <= 65536) else 32
+    if not 2 * n <= elements <= 256 * n // bits or (not fast and elements & (elements - 1)):
+        raise ValueError("invalid Chm01 element count for dataset and layout")
+    return bits
+
+
+def validate_wasm_table(sub: dict, rows: list[dict]) -> None:
+    table = sub.get("chm_table")
+    if sub["primary_hash"] == "CompactPilot":
+        primary = [r for r in rows if r["tier"] == "CompactPilot_WASM"]
+    else:
+        primary = [r for r in rows if r["tier"] in WASM_CHM_TIERS and r["hash"] == sub["primary_hash"]]
+    if not any(r["contract"] == "throughput" for r in primary):
+        raise ValueError("missing primary throughput measurement")
+    if table is None:
+        return
+    counts = ("number_of_table_elements", "bank1_elements", "bank2_elements")
+    if not isinstance(table, dict) or table.keys() != {"hash_name", "seeds", "bits_per_key", *counts}:
+        raise ValueError("unexpected or missing chm_table fields")
+    if (sub["layout_id"] not in WASM_LAYOUTS or table["hash_name"] != sub["primary_hash"]
+            or sub["primary_hash"] not in WASM_HASHES):
+        raise ValueError("inconsistent chm_table hash or layout")
+    seeds = table["seeds"]
+    if (not isinstance(seeds, list) or len(seeds) != 5
+            or any(type(s) is not int or not 0 <= s <= 0xffffffff for s in seeds)):
+        raise ValueError("expected five uint32 seeds")
+    bpk = table["bits_per_key"]
+    if type(bpk) not in (int, float) or not 8 <= bpk <= 256:
+        raise ValueError("invalid bits_per_key")
+    if any(type(table[k]) is not int for k in counts):
+        raise ValueError("expected integer chm_table sizes")
+    total = table["number_of_table_elements"]
+    if any(int(r["elements"]) != total for r in primary):
+        raise ValueError("inconsistent primary Chm01 measurement")
+    n = sub["number_of_keys"]
+    bits = wasm_element_bits(sub["layout_id"], n, total)
+    if bpk != ((total * bits * 100 + n // 2) // n) / 100:
+        raise ValueError("bits_per_key disagrees with Chm01 table size")
+    verify_wasm_chm(table, sub["layout_id"], wasm_keys(sub["dataset_id"]))
+
+
+def validate_wasm_result(row: dict, sub: dict) -> None:
+    if row["cpu"] != sub["device_display"] or row["os"] != sub["os"]:
+        raise ValueError("device or OS differs from submission.json")
+    if row["fixture"] != sub["dataset_id"] or row["n"] != str(sub["number_of_keys"]):
+        raise ValueError("inconsistent fixture or n")
+    for k in ("elements", "samples", "queries"):
+        if not re.fullmatch(r"[1-9][0-9]*", row[k]):
+            raise ValueError(f"invalid {k}")
+    if int(row["samples"]) < 7 or int(row["queries"]) < 256:
+        raise ValueError("insufficient samples or queries")
+    tier, contract = row["tier"], row["contract"]
+    if contract not in ("throughput", "latency"):
+        raise ValueError("invalid WASM contract")
+    if tier in WASM_CHM_TIERS:
+        if row["hash"] not in WASM_HASHES or row["graph"] != WASM_LAYOUTS.get(sub["layout_id"]):
+            raise ValueError("invalid Chm01 hash or graph")
+        bits = wasm_element_bits(sub["layout_id"], sub["number_of_keys"], int(row["elements"]))
+        if tier == "RawDog_WASM_SIMD128" and (not sub["simd128"] or contract != "throughput"):
+            raise ValueError("RawDog SIMD128 requires SIMD support and a throughput row")
+    elif tier in WASM_OTHER_TIERS:
+        if (row["graph"], row["hash"]) != WASM_OTHER_TIERS[tier]:
+            raise ValueError("graph or hash does not match WASM tier")
+        if tier in ("Baseline_JS_Map", "Baseline_WASM_BinarySearch") and row["elements"] != row["n"]:
+            raise ValueError("inconsistent baseline element count")
+        bits = 32
+    else:
+        raise ValueError("invalid WASM tier")
+    # The AOT family uses the same tier code for its wasm32 variant.
+    wide = tier.endswith("_SIMD128")
+    isa = "JS" if tier == "Baseline_JS_Map" else "wasm32"
+    if wide and sub["simd128"]:
+        isa = "wasm-simd128"
+    if (row["isa"] != isa or row["bits"] != str(bits) or row["width"] != ("4" if wide else "1")):
+        raise ValueError("inconsistent WASM capabilities or element width")
+    values = []
+    for k in ("ns_per_key", "q1_ns_per_key", "q3_ns_per_key", "min_ns_per_key", "gkeys_per_s"):
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", row[k]):
+            raise ValueError(f"invalid {k}")
+        value = float(row[k])
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"expected finite positive {k}")
+        values.append(value)
+    ns, q1, q3, minimum, gkeys = values
+    floor = 0.20 if contract == "throughput" else 0.55
+    if contract == "latency" and tier == "Baseline_WASM_BinarySearch" and int(row["n"]) >= 31016:
+        floor = 2.50
+    if not floor <= ns <= 50000:
+        raise ValueError(f"{tier} {contract} outside {floor}..50000 ns/key")
+    # The submission protocol specifies an absolute 0.015 Gkeys/s tolerance.
+    # Snapshots always derive the actual rate from the median.
+    if not minimum <= q1 <= ns <= q3 * 1.001 or not 1 / ns - 0.015 <= gkeys <= 1 / ns + 0.015:
+        raise ValueError("inconsistent quartiles or gkeys_per_s")
+
+
+def read_wasm_run(run_dir: Path, *, data_root: Path) -> tuple[dict, list[dict]]:
+    rel = run_dir.relative_to(data_root)
+    if len(rel.parts) != 3:
+        raise ValueError("expected data-wasm/<device-slug>/<github-user>/<run-id>/")
+    slug, user, run_id = rel.parts
+    if (not 2 <= len(slug) <= 48 or not SLUG_RE.fullmatch(slug)
+            or not GH_USER_RE.fullmatch(user) or not RUN_ID_RE.fullmatch(run_id)):
+        raise ValueError("invalid device slug, GitHub user or run ID")
+    for directory in (data_root, run_dir.parent.parent, run_dir.parent, run_dir):
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValueError("expected real directories under data-wasm")
+    files = list(run_dir.iterdir())
+    if {p.name for p in files} != WASM_FILES:
+        raise ValueError("expected only submission.json, wasm_environment.json and results.csv")
+    for path in files:
+        if (path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111
+                or path.stat().st_size > 256 * 1024):
+            raise ValueError(f"{path.name} must be a regular non-executable file of at most 256 KiB")
+
+    try:
+        sub, env = [json.loads((run_dir / name).read_text(encoding="utf-8"), object_pairs_hook=wasm_object)
+                    for name in ("submission.json", "wasm_environment.json")]
+        validate_wasm_metadata(sub, env, slug, user, run_id)
+        with (run_dir / "results.csv").open(encoding="utf-8", newline="") as fp:
+            reader = csv.reader(fp, strict=True)
+            if next(reader, None) != list(RESULT_COLUMNS):
+                raise ValueError("expected the exact 19-column results.csv header")
+            rows = []
+            for line, fields in enumerate(reader, 2):
+                if len(fields) != len(RESULT_COLUMNS):
+                    raise ValueError(f"results.csv:{line}: expected 19 fields")
+                row = dict(zip(RESULT_COLUMNS, fields))
+                try:
+                    validate_wasm_result(row, sub)
+                except ValueError as exc:
+                    raise ValueError(f"results.csv:{line}: {exc}") from exc
+                rows.append(row)
+        if not 8 <= len(rows) <= 64:
+            raise ValueError("expected 8..64 WASM result rows")
+        if len({(r["tier"], r["hash"], r["contract"]) for r in rows}) != len(rows):
+            raise ValueError("duplicate WASM measurement")
+        sizes = {}
+        for row in rows:
+            if row["tier"] in WASM_CHM_TIERS and sizes.setdefault(row["hash"], row["elements"]) != row["elements"]:
+                raise ValueError("inconsistent Chm01 element counts for the same hash")
+        if {r["contract"] for r in rows if not r["tier"].startswith("Baseline_")} != {"throughput", "latency"}:
+            raise ValueError("missing PerfectHash throughput or latency")
+        # Validate shapes and length limits before scanning free-form text.
+        errors = []
+        for path in files:
+            scan_text_for_pii(path, errors)
+        if errors:
+            raise ValueError("; ".join(errors))
+        validate_wasm_table(sub, rows)
+    except (csv.Error, OverflowError, RecursionError) as exc:
+        raise ValueError("malformed WASM submission") from exc
+    return sub, rows
+
+
+def validate_wasm_run_dir(run_dir: Path, *, data_root: Path | None = None) -> list[str]:
+    try:
+        read_wasm_run(run_dir, data_root=data_root or ROOT / "data-wasm")
+    except (ValueError, OSError) as exc:
+        return [f"{run_dir}: {exc}"]
+    return []
+
+
 def discover_runs(data_root: Path) -> list[Path]:
     return [sub.parent for sub in sorted(data_root.glob("*/*/*/submission.json"))]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="*", type=Path, help="Specific run directories to validate (default: all under data/)")
-    parser.add_argument("--allow-empty", action="store_true", help="Succeed when data/ has zero submissions yet")
+    parser.add_argument("paths", nargs="*", type=Path, help="Specific run directories to validate (default: both tracks)")
+    parser.add_argument("--allow-empty", action="store_true", help="Succeed when neither track has submissions")
     args = parser.parse_args()
 
     manifest_sha = hashlib.sha256(MANIFEST.read_bytes()).hexdigest()
-    runs = [p.resolve() for p in args.paths] if args.paths else discover_runs(ROOT / "data")
+    wasm_root = ROOT / "data-wasm"
+    if args.paths:
+        # Collapse ".." without following links in a submitted WASM path.
+        runs, wasm = [], []
+        for path in args.paths:
+            path = Path(os.path.abspath(path))
+            if path.is_relative_to(wasm_root):
+                wasm.append(path)
+            elif len(path.parents) >= 3 and path.parents[2].resolve() == wasm_root:
+                wasm.append(wasm_root.joinpath(*path.parts[-3:]))
+            elif path.resolve().is_relative_to(ROOT / "data"):
+                runs.append(path.resolve())
+            else:
+                sys.exit("Expected a run under data/ or data-wasm/")
+    else:
+        runs = discover_runs(ROOT / "data")
+        try:
+            wasm = discover_wasm_runs(wasm_root)
+        except (OSError, ValueError) as exc:
+            sys.exit(f"ERROR: {exc}")
 
-    if not runs:
+    if not runs and not wasm:
         if args.allow_empty:
-            print("No submissions under data/ yet (--allow-empty).", file=sys.stderr)
+            print("No submissions yet (--allow-empty).", file=sys.stderr)
             return
-        print("No submissions found under data/<platform-slug>/<github-user>/<run-id>/", file=sys.stderr)
-        sys.exit(1)
+        sys.exit("No submissions found under data/ or data-wasm/")
 
     all_errors: list[str] = []
     for r in runs:
         all_errors.extend(validate_run_dir(r, manifest_sha))
+    for r in wasm:
+        # Fail fast, in particular when a canonical fixture is unavailable.
+        errors = validate_wasm_run_dir(r)
+        if errors:
+            all_errors.extend(errors)
+            break
 
     if all_errors:
         for e in all_errors:
             print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
 
-    print(f"Validated {len(runs)} submission(s) cleanly: schema, toolchain flags, git SHA, and privacy all verified.")
+    print(f"Validated {len(runs)} native and {len(wasm)} browser WASM submission(s).")
 
 
 if __name__ == "__main__":

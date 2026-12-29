@@ -6,6 +6,16 @@ To keep your context window lean, **only read the single platform guide in `agen
 
 ---
 
+## Browser and mobile WebAssembly
+
+For the [live demo](https://perfecthash.trent.me/demo/), follow the
+[WASM submission guide](agents/submission-and-privacy.md#browser-and-mobile-webassembly).
+The app adds only `submission.json`, `wasm_environment.json` and `results.csv`
+under `data-wasm/<device-slug>/<github-user>/<run-id>/`. Validate with
+`python3 scripts/validate_submission.py --allow-empty` and
+`python3 scripts/rebuild_leaderboard.py --check`. Leave README and all
+snapshots untouched in these PRs. The steps below cover native CPU runs.
+
 ## 1. Pick Your Host Guide (Read Only What Matches Your System)
 
 Run `uname -s -m` (or `$env:OS` / `$env:PROCESSOR_ARCHITECTURE` on Windows) and open **one** of:

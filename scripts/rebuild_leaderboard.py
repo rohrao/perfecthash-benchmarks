@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-"""Rebuild data/leaderboard.{csv,json}, data/all_runs.{csv,json}, and README.md tables across longitudinal runs."""
+"""Rebuild native README tables and separate native and browser WASM leaderboards."""
 import argparse
 import csv
 from io import StringIO
@@ -12,6 +12,7 @@ import sys
 
 from memory_info import MEMORY_TYPES
 from neon_dispatch import winning_dispatch
+from validate_submission import discover_wasm_runs, read_wasm_run, wasm_engine_slug
 
 ROOT = Path(__file__).resolve().parent.parent
 MAIN_HASHES = [
@@ -417,10 +418,86 @@ def render_csv(cols: list[str], rows: list[dict]) -> str:
     return fp.getvalue()
 
 
+WASM_METADATA = (
+    "platform_slug", "device_display", "device_category", "os", "browser_engine",
+    "github_user", "submitted_utc", "perfecthash_commit", "dataset_id", "preset_id", "layout_id",
+)
+WASM_COLUMNS = [
+    *WASM_METADATA, "run_id", "rel_path", "best_ns", "best_gkeys_s", "best_tier", "best_hash",
+    "best_isa", "rawdog_simd128_ns", "rawdog_scalar_ns", "compact_pilot_ns", "best_latency_ns",
+    "best_latency_tier", "best_latency_hash", "best_latency_isa", "js_map_ns", "vs_js_map",
+]
+
+
+def summarize_wasm_run(run_dir: Path) -> dict:
+    try:
+        sub, rows = read_wasm_run(run_dir, data_root=ROOT / "data-wasm")
+    except (ValueError, OSError) as exc:
+        raise ValueError(f"{run_dir.relative_to(ROOT)}: {exc}") from exc
+
+    # Sweeps can measure the same tier with several hashes. Compare each
+    # contract independently and keep baselines out of both rankings.
+    def winner(contract: str) -> dict:
+        return min((r for r in rows if r["contract"] == contract and not r["tier"].startswith("Baseline_")),
+                   key=lambda r: (float(r["ns_per_key"]), r["tier"], r["hash"]))
+
+    def throughput(tier: str) -> float | None:
+        return min((float(r["ns_per_key"]) for r in rows
+                    if r["contract"] == "throughput" and r["tier"] == tier), default=None)
+
+    best = winner("throughput")
+    best_ns = float(best["ns_per_key"])
+    latency = winner("latency")
+    js_map = throughput("Baseline_JS_Map")
+    return {
+        **{k: sub[k] for k in WASM_METADATA},
+        "run_id": run_dir.name,
+        "rel_path": run_dir.relative_to(ROOT).as_posix(),
+        "best_ns": best_ns,
+        "best_gkeys_s": 1.0 / best_ns,
+        "best_tier": best["tier"],
+        "best_hash": best["hash"],
+        "best_isa": best["isa"],
+        "rawdog_simd128_ns": throughput("RawDog_WASM_SIMD128"),
+        "rawdog_scalar_ns": throughput("RawDog_WASM_Scalar"),
+        "compact_pilot_ns": throughput("CompactPilot_WASM"),
+        "best_latency_ns": float(latency["ns_per_key"]),
+        "best_latency_tier": latency["tier"],
+        "best_latency_hash": latency["hash"],
+        "best_latency_isa": latency["isa"],
+        "js_map_ns": js_map,
+        "vs_js_map": js_map / best_ns if js_map is not None else None,
+    }
+
+
+def wasm_snapshots() -> dict[Path, str]:
+    root = ROOT / "data-wasm"
+    runs = [summarize_wasm_run(d) for d in sorted(discover_wasm_runs(root), key=Path.as_posix)]
+
+    leaders = {}
+    for run in sorted(runs, key=lambda r: (r["dataset_id"], r["best_ns"], r["rel_path"])):
+        key = (run["dataset_id"], run["platform_slug"], run["os"], wasm_engine_slug(run["browser_engine"]))
+        leaders.setdefault(key, run)
+
+    outputs = {}
+    for name, rows in (("leaderboard", list(leaders.values())), ("all_runs", runs)):
+        outputs[root / f"{name}.json"] = json.dumps(rows, indent=2) + "\n"
+        outputs[root / f"{name}.csv"] = render_csv(WASM_COLUMNS, rows)
+    # Drop stale leaders after the last run is removed, but avoid creating
+    # snapshot files before the first submission.
+    return outputs if runs or any(path.exists() for path in outputs) else {}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="Verify README.md and leaderboard files are up to date")
+    parser.add_argument("--check", action="store_true", help="Check native snapshots and validate WASM runs")
+    parser.add_argument("--check-wasm", action="store_true", help="Also require current WASM snapshots (implies --check)")
     args = parser.parse_args()
+
+    try:
+        wasm = wasm_snapshots()
+    except (ValueError, OSError) as exc:
+        sys.exit(f"ERROR: invalid WASM submission: {exc}")
 
     run_dirs = sorted(p.parent for p in (ROOT / "data").glob("*/*/*/submission.json"))
     all_runs = [summarize_run(d) for d in run_dirs]
@@ -455,7 +532,11 @@ def main() -> None:
         outputs[ROOT / f"data/{name}.json"] = json.dumps(rows, indent=2) + "\n"
         outputs[ROOT / f"data/{name}.csv"] = render_csv(csv_cols, rows)
 
-    if args.check:
+    # Concurrent demo submissions add only their own run directories.
+    # Enforce WASM snapshot freshness only on explicit maintenance checks.
+    if args.check_wasm or not args.check:
+        outputs.update(wasm)
+    if args.check or args.check_wasm:
         for path, expected in outputs.items():
             if not path.is_file() or path.read_text(encoding="utf-8") != expected.replace("\r\n", "\n"):
                 sys.exit(f"ERROR: {path.relative_to(ROOT)} is out of sync. Run `python3 scripts/rebuild_leaderboard.py`.")
