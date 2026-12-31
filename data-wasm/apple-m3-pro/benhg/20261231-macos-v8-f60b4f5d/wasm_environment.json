@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0.0",
+  "platform_slug": "apple-m3-pro",
+  "device_display": "Apple M3 Pro",
+  "os": "macOS",
+  "browser_engine": "Chromium (V8)",
+  "hardware_concurrency": 11,
+  "wasm_simd128": true,
+  "cross_origin_isolated": false,
+  "screen_logical": "3440x1440",
+  "device_pixel_ratio": 1,
+  "webgl_renderer_hint": "Apple GPU",
+  "ua_platform_hint": "macOS",
+  "ua_model_hint": null,
+  "plausibility_flags": []
+}
