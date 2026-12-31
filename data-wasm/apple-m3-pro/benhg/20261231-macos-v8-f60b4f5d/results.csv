@@ -1,0 +1,15 @@
+cpu,os,fixture,n,graph,bits,hash,elements,contract,tier,width,isa,samples,queries,ns_per_key,q1_ns_per_key,q3_ns_per_key,min_ns_per_key,gkeys_per_s
+Apple M3 Pro,macOS,hologram-31016,31016,FastRange,16,MultiplyShiftR,130304,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,67108864,1.045000,1.041000,1.051000,1.039000,0.956938
+Apple M3 Pro,macOS,hologram-31016,31016,FastRange,16,MultiplyShiftRX,130304,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,67108864,1.068000,1.064000,1.074000,1.055000,0.936330
+Apple M3 Pro,macOS,hologram-31016,31016,FastRange,16,Mulshrolate2RX,130304,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,67108864,1.067000,1.051000,1.086000,1.048000,0.937207
+Apple M3 Pro,macOS,hologram-31016,31016,FastRange,16,Mulshrolate4RX,65152,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,12582912,5.309000,4.276000,5.722000,3.393000,0.188359
+Apple M3 Pro,macOS,hologram-31016,31016,FastRange,16,XorShiftMultiplyRX,65152,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,18874368,5.049000,4.591000,5.171000,3.650000,0.198059
+Apple M3 Pro,macOS,hologram-31016,31016,FastRange,16,MultiplyXorShiftMultiplyRX,65152,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,16777216,4.828000,4.348000,5.031000,4.017000,0.207125
+Apple M3 Pro,macOS,hologram-31016,31016,CompactPilot,32,SplitMix64Pilot,8616,throughput,CompactPilot_WASM,1,wasm32,7,16777216,5.132000,5.102000,5.183000,5.049000,0.194856
+Apple M3 Pro,macOS,hologram-31016,31016,CompactPilot,32,SplitMix64Pilot,8616,latency,CompactPilot_WASM,1,wasm32,7,2097152,21.410000,21.243000,21.601000,20.933000,0.046707
+Apple M3 Pro,macOS,hologram-31016,31016,LinearProbe50,32,Fibonacci,65536,throughput,Baseline_WASM_FlatHash,1,wasm32,7,16777216,4.399000,4.360000,4.444000,4.321000,0.227324
+Apple M3 Pro,macOS,hologram-31016,31016,LinearProbe50,32,Fibonacci,65536,latency,Baseline_WASM_FlatHash,1,wasm32,7,4194304,18.001000,17.917000,18.299000,17.786000,0.055552
+Apple M3 Pro,macOS,hologram-31016,31016,SortedArray,32,LowerBound,31016,throughput,Baseline_WASM_BinarySearch,1,wasm32,7,4194304,18.477000,18.430000,18.740000,17.905000,0.054121
+Apple M3 Pro,macOS,hologram-31016,31016,SortedArray,32,LowerBound,31016,latency,Baseline_WASM_BinarySearch,1,wasm32,7,1048576,55.981000,55.695000,56.267000,54.741000,0.017863
+Apple M3 Pro,macOS,hologram-31016,31016,JSMap,32,EngineHash,31016,throughput,Baseline_JS_Map,1,JS,7,2097152,33.665000,33.331000,33.784000,32.902000,0.029704
+Apple M3 Pro,macOS,hologram-31016,31016,JSMap,32,EngineHash,31016,latency,Baseline_JS_Map,1,JS,7,1048576,54.741000,54.216000,56.267000,53.692000,0.018268
