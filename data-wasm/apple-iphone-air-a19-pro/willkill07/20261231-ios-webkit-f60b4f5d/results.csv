@@ -1,0 +1,15 @@
+cpu,os,fixture,n,graph,bits,hash,elements,contract,tier,width,isa,samples,queries,ns_per_key,q1_ns_per_key,q3_ns_per_key,min_ns_per_key,gkeys_per_s
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,FastRange,16,MultiplyShiftR,130304,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,100663296,0.815000,0.795000,0.829000,0.785000,1.226994
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,FastRange,16,MultiplyShiftRX,130304,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,100663296,0.825000,0.825000,0.849000,0.805000,1.212121
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,FastRange,16,Mulshrolate2RX,130304,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,100663296,0.864000,0.849000,0.899000,0.834000,1.157407
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,FastRange,16,Mulshrolate4RX,65152,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,117440512,0.553000,0.524000,0.558000,0.511000,1.808318
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,FastRange,16,XorShiftMultiplyRX,65152,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,134217728,0.507000,0.503000,0.518000,0.499000,1.972387
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,FastRange,16,MultiplyXorShiftMultiplyRX,65152,throughput,RawDog_WASM_SIMD128,4,wasm-simd128,7,117440512,0.528000,0.519000,0.528000,0.502000,1.893939
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,CompactPilot,32,SplitMix64Pilot,8616,throughput,CompactPilot_WASM,1,wasm32,7,16777216,4.172000,4.172000,4.172000,4.113000,0.239693
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,CompactPilot,32,SplitMix64Pilot,8616,latency,CompactPilot_WASM,1,wasm32,7,4194304,17.405000,17.405000,17.405000,17.405000,0.057455
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,LinearProbe50,32,Fibonacci,65536,throughput,Baseline_WASM_FlatHash,1,wasm32,7,25165824,2.344000,2.305000,2.424000,2.225000,0.426621
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,LinearProbe50,32,Fibonacci,65536,latency,Baseline_WASM_FlatHash,1,wasm32,7,4194304,13.590000,13.590000,13.947000,13.590000,0.073584
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,SortedArray,32,LowerBound,31016,throughput,Baseline_WASM_BinarySearch,1,wasm32,7,4194304,14.544000,14.544000,14.901000,14.544000,0.068757
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,SortedArray,32,LowerBound,31016,latency,Baseline_WASM_BinarySearch,1,wasm32,7,1048576,46.730000,46.730000,47.684000,46.730000,0.021400
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,JSMap,32,EngineHash,31016,throughput,Baseline_JS_Map,1,JS,7,16777216,4.113000,4.023000,4.262000,3.934000,0.243132
+Apple iPhone Air (A19 Pro),iOS,hologram-31016,31016,JSMap,32,EngineHash,31016,latency,Baseline_JS_Map,1,JS,7,2097152,20.981000,20.981000,21.935000,20.981000,0.047662

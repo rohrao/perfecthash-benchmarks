@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0.0",
+  "platform_slug": "apple-iphone-air-a19-pro",
+  "device_display": "Apple iPhone Air (A19 Pro)",
+  "os": "iOS",
+  "browser_engine": "Safari (WebKit)",
+  "hardware_concurrency": 4,
+  "wasm_simd128": true,
+  "cross_origin_isolated": false,
+  "screen_logical": "420x912",
+  "device_pixel_ratio": 3,
+  "webgl_renderer_hint": "Apple GPU",
+  "ua_platform_hint": "iOS",
+  "ua_model_hint": null,
+  "plausibility_flags": []
+}
